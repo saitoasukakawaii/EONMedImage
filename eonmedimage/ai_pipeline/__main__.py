@@ -1,0 +1,41 @@
+"""Headless AI commands; intentionally separate from existing CLI for compatibility."""
+import argparse
+import json
+from pathlib import Path
+from .adapters import default_registry
+from .contracts import ModelSpec,inventory_digest
+from .evidence import write_evidence,check_evidence
+from .quality import review
+from ..io.volume import read_volume
+
+def main(argv=None):
+    p=argparse.ArgumentParser(prog="python -m eonmedimage.ai_pipeline")
+    sub=p.add_subparsers(dest="command",required=True)
+    a=sub.add_parser("inventory"); a.add_argument("directory")
+    a=sub.add_parser("predict"); a.add_argument("input"); a.add_argument("spec"); a.add_argument("output")
+    a.add_argument("--device",default="cpu"); a.add_argument("--ground-truth"); a.add_argument("--min-dice",type=float)
+    a=sub.add_parser("check"); a.add_argument("directory")
+    a=sub.add_parser("review"); a.add_argument("input"); a.add_argument("prediction"); a.add_argument("spec"); a.add_argument("output")
+    a.add_argument("--approve",action="store_true"); a.add_argument("--ground-truth"); a.add_argument("--min-dice",type=float)
+    args=p.parse_args(argv)
+    if args.command=="inventory": print(inventory_digest(args.directory)); return 0
+    if args.command=="check":
+        result=check_evidence(args.directory)
+        print(json.dumps(result,allow_nan=False)); return 0 if result["passed"] else 2
+    doc=json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    if set(doc)-{"model","config"}: raise ValueError("unknown model configuration keys")
+    spec=ModelSpec(**doc["model"])
+    src=read_volume(args.input)
+    gt=read_volume(args.ground_truth,"label") if args.ground_truth else None
+    if args.command=="predict":
+        pred=default_registry().run(src,spec,device=args.device,**doc.get("config",{}))
+        receipt=None
+    else:
+        pred=read_volume(args.prediction,"label")
+        receipt=review(src,pred,spec,approved=args.approve,ground_truth=gt,min_dice=args.min_dice)
+    path=write_evidence(args.output,src,pred,spec,ground_truth=gt,min_dice=args.min_dice,receipt=receipt,device=getattr(args,"device","not_recorded_review_only"))
+    result=check_evidence(path)
+    print(json.dumps({"passed":result["passed"],"scope":result["validation_scope"],"reviewed":receipt is not None}))
+    return 0 if result["passed"] else 2
+
+if __name__=="__main__": raise SystemExit(main())

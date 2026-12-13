@@ -1,0 +1,19 @@
+schema: eonmedimage.local-skill.v1
+name: eonmedimage-ai
+entrypoint: python -m eonmedimage.ai_pipeline
+inputs:
+  - local_intensity_volume
+  - explicit_model_spec_json
+  - trusted_local_runtime
+outputs:
+  - local_evidence_directory
+  - json_status
+validation:
+  - model_asset_sha256
+  - physical_grid
+  - integer_label_vocabulary
+  - required_nonempty_labels
+  - independent_metric_recomputation
+  - explicit_review_before_anatomy_handoff
+side_effects: local_files_only_by_default
+limitations: research_only_no_clinical_claims
