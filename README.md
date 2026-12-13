@@ -87,3 +87,7 @@ See [MEDIMG-19–26](docs/MEDIMG_19_26.md). New bounded reference path: reviewed
 ## MEDIMG-27–34 research qualification
 
 See [MEDIMG-27–34](docs/MEDIMG_27_34.md): collision-gated common material PLC, jointly smoothed outer wall/flap, constrained TetGen, explicit multi-FL review, real public data comparison and nonzero synthetic FSI. `prepare-fsi` prepares a reviewed research case; it does not claim it has been solved or clinically validated.
+
+## MEDIMG-35–44: local reviewed multiscale workbench
+
+See [MEDIMG-35–44](docs/MEDIMG_35_44.md). Includes full cohort evidence, seed-based anatomy proposals, candidate contact patches, image-constrained wall rays, explicitly calibrated MR DICOM, conservative nodal patch export and SI centerline network with native 0D resistance case generation. Install the optional GUI with `pip install '.[medical,gui]'` and run `eonmedimage gui` locally. The native 1D importer and patient-specific clinical FSI remain unqualified.
