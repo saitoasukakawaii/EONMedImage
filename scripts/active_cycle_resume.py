@@ -26,7 +26,7 @@ from eonmedimage.exchange.bundle import digest
 from eonmedimage.exchange.ale_ports import verify_ale
 from eonmedimage.exchange.native_cardio1d import verify_native
 from eonmedimage.exchange.coupling_ledger import audit_ledger
-from active_cycle_audit import expected_channels
+from active_cycle_audit import expected_channels,phase_comparison
 
 SCHEMA='eonmedimage.active-cycle-journal'
 SEGMENT='eonmedimage.active-cycle-segment'
@@ -231,6 +231,40 @@ def chain(workspace,identity,fixture):
     return result,first,previous
 
 
+def assess_prefix(segments,phase,identity,fixture):
+    """Use only verified committed raw phase rows; no native solve or interpolation.
+
+    A partial final beat can be inspected but cannot qualify as periodic.
+    At a full beat boundary compare every captured physical state channel.
+    """
+    P=fixture['phases'];budget=fixture['cycles'];complete=phase//P;partial=phase%P
+    if phase<0 or phase>budget*P:raise ValueError('prefix outside reviewed budget')
+    report=None
+    if complete>=2:
+        count=complete*P
+        names=[];blocks=[]
+        for rank in range(identity['ranks']):
+            rows=[];header=None
+            for seg in segments:
+                it=iter(_rows(seg/f'state_rank{rank}.jsonl'));h=next(it)
+                if header is None:header=h
+                elif header!=h:raise ValueError('phase header changed')
+                for row in it:
+                    if row['phase_index']<=count:rows.append(row['values'])
+            if header is None or len(rows)!=count:raise ValueError('incomplete committed phase state')
+            names.extend(header['channels']);blocks.append(np.asarray(rows,float))
+        if set(names)!=set(identity['channels']) or len(names)!=len(set(names)):
+            raise ValueError('committed phase channel identity mismatch')
+        report=phase_comparison(np.column_stack(blocks),names,P,fixture['periodic_relative'],fixture['stable_comparisons_required'])
+    if partial:state='PARTIAL_CYCLE'
+    elif report is not None and report['converged']:state='PERIODIC_CONVERGED'
+    elif phase==budget*P:state='BUDGET_EXHAUSTED_NOT_CONVERGED'
+    else:state='NEED_MORE_CYCLES'
+    return {'state':state,'last_phase':phase,'complete_cycles':complete,'partial_cycle_phases':partial,
+            'reviewed_max_cycles':budget,'periodic_qualification':report,
+            'next_end_phase':None if state in ('PERIODIC_CONVERGED','BUDGET_EXHAUSTED_NOT_CONVERGED') else min((complete+1)*P,budget*P)}
+
+
 def run(root,workspace,exe,ranks,end,mpiexec):
     root=root.resolve();workspace=workspace.absolute();exe=exe.resolve()
     if not exe.is_file() or type(ranks)!=int or not 1<=ranks<=128:raise ValueError('native executable and rank count required')
@@ -246,6 +280,10 @@ def run(root,workspace,exe,ranks,end,mpiexec):
             if any(p.name!='.journal.lock' for p in workspace.iterdir()):raise ValueError('refuse initialization in nonempty workspace')
             _write(ip,ident);_sync_dir(workspace)
         segments,first,prev=chain(workspace,ident,f)
+        if end is None:
+            assessment=assess_prefix(segments,first,ident,f)
+            if assessment['next_end_phase'] is None:return assessment
+            end=assessment['next_end_phase']
         if type(end)!=int or not first<end<=f['cycles']*f['phases']:raise ValueError('end must extend committed prefix inside reviewed horizon')
         stage=Path(tempfile.mkdtemp(prefix='.pending-',dir=workspace));payload=stage/'payload'
         previous=str(segments[-1]/'checkpoint.txt') if segments else '-'
@@ -299,13 +337,24 @@ def status(root,workspace):
                 'unpublished_attempts':len(list(workspace.glob('.pending-*')))}
 
 
+def assess(root,workspace):
+    f,source=fixture_identity(root.resolve())
+    with lock(workspace):
+        ident=_load(workspace/'identity.json')
+        if ident.get('schema')!=SCHEMA or ident.get('version')!=1 or ident['fixture']!=str(root.resolve()) or ident['workspace']!=str(workspace.resolve()) or any(ident[k]!=v for k,v in source.items()):raise ValueError('journal identity mismatch')
+        segments,phase,head=chain(workspace,ident,f)
+        return {**assess_prefix(segments,phase,ident,f),'head_receipt_sha256':head}
+
+
 def assemble(root,workspace,dest):
     f,source=fixture_identity(root.resolve())
     with lock(workspace):
         ident=_load(workspace/'identity.json')
         if ident.get('schema')!=SCHEMA or ident.get('version')!=1 or ident['fixture']!=str(root.resolve()) or ident['workspace']!=str(workspace.resolve()) or any(ident[k]!=v for k,v in source.items()):raise ValueError('journal identity mismatch')
         segments,phase,head=chain(workspace,ident,f)
-        if phase!=f['cycles']*f['phases']:raise ValueError('complete accepted prefix required')
+        assessment=assess_prefix(segments,phase,ident,f)
+        if assessment['state'] not in ('PERIODIC_CONVERGED','BUDGET_EXHAUSTED_NOT_CONVERGED') or assessment['complete_cycles']<3:
+            raise ValueError('converged complete prefix or exhausted reviewed cycle budget required')
         if dest.exists() or dest.is_symlink():raise FileExistsError(dest)
         dest.parent.mkdir(parents=True,exist_ok=True);tmp=Path(tempfile.mkdtemp(prefix='.assembled-',dir=dest.parent))
         try:
@@ -322,7 +371,11 @@ def assemble(root,workspace,dest):
             replay=[p/'replay.ok' for p in segments if (p/'replay.ok').is_file()]
             if not replay:raise ValueError('missing replay marker in complete journal')
             shutil.copyfile(replay[0],tmp/'replay.ok')
-            _write(tmp/'journal-source.json',{'identity_sha256':digest(workspace/'identity.json'),'head_receipt_sha256':head})
+            _write(tmp/'journal-source.json',{'schema':'eonmedimage.assembled-active-cycle','version':1,
+                 'identity_sha256':digest(workspace/'identity.json'),'head_receipt_sha256':head,
+                 'fixture_sha256':digest(root/'fixture.json'),'accepted_cycles':assessment['complete_cycles'],
+                 'reviewed_max_cycles':f['cycles'],'assessment':assessment,
+                 'files':_files(tmp)})
             os.rename(tmp,dest)
         finally:
             if tmp.exists():shutil.rmtree(tmp)
@@ -331,15 +384,18 @@ def assemble(root,workspace,dest):
 
 def main():
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest='cmd',required=True)
-    for name in ('run','status','assemble'):
+    for name in ('run','status','assess','assemble'):
         s=sub.add_parser(name);s.add_argument('fixture',type=Path);s.add_argument('workspace',type=Path)
         if name=='run':
             s.add_argument('exe',type=Path);s.add_argument('--ranks',type=int,default=1)
-            s.add_argument('--end-phase',type=int,required=True);s.add_argument('--mpiexec',default='mpiexec')
+            group=s.add_mutually_exclusive_group(required=True)
+            group.add_argument('--end-phase',type=int);group.add_argument('--next-cycle',action='store_true')
+            s.add_argument('--mpiexec',default='mpiexec')
         if name=='assemble':s.add_argument('output',type=Path)
     a=p.parse_args()
     if a.cmd=='run':r=run(a.fixture,a.workspace,a.exe,a.ranks,a.end_phase,a.mpiexec)
     elif a.cmd=='status':r=status(a.fixture,a.workspace)
+    elif a.cmd=='assess':r=assess(a.fixture,a.workspace)
     else:r={'assembled':str(assemble(a.fixture,a.workspace,a.output))}
     print(json.dumps(r,indent=2,allow_nan=False))
 if __name__=='__main__':main()

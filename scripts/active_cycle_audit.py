@@ -119,6 +119,18 @@ def audit(root,results,require_periodic=False):
     ref=verify_ale(root/'mesh',root/'ale');verify_native(root/'native')
     for k,p in [('native_fsi_manifest_sha256',root/'ale/manifest.json'),('native_1d_manifest_sha256',root/'native/manifest.json'),('crosswalk_sha256',root/'crosswalk.json')]:
         if fixture[k]!=digest(p):raise ValueError('reviewed active fixture checksum mismatch')
+    # The native case horizon stays fixed. A verified journal can finish
+    # early only at a complete converged beat, or at its declared budget.
+    reviewed_max_cycles=fixture['cycles'];journal=None
+    if (results/'journal-source.json').is_file():
+        journal=json.loads((results/'journal-source.json').read_text())
+        accepted=journal.get('accepted_cycles')
+        if (journal.get('schema'),journal.get('version'),journal.get('fixture_sha256'),journal.get('reviewed_max_cycles'))!=('eonmedimage.assembled-active-cycle',1,digest(root/'fixture.json'),reviewed_max_cycles) or type(accepted)!=int or not 3<=accepted<=reviewed_max_cycles:
+            raise ValueError('invalid assembled journal identity/cycle count')
+        evidence={'ledger.jsonl','replay.ok',*(p.name for p in results.glob('state_rank*.jsonl'))}
+        if set(journal['files'])!=evidence or any(digest(results/p)!=sha for p,sha in journal['files'].items()):
+            raise ValueError('assembled journal evidence checksum mismatch')
+        fixture={**fixture,'cycles':accepted}
     raw=[json.loads(l) for l in (results/'ledger.jsonl').read_text().splitlines() if l.strip()]
     n=fixture['cycles']*fixture['phases'];T=fixture['period_s'];phases=fixture['phases']
     if not raw or raw[0]['t0']!=0. or raw[-1]['t1']!=T*(n/phases):raise ValueError('incomplete active cycle horizon')
@@ -186,7 +198,12 @@ def audit(root,results,require_periodic=False):
     if min(cycle_transport[-1]['arterial_net_m3'],cycle_transport[-1]['venous_net_m3'])<=1e-13:
         raise ValueError('no forward net closed circulation in last complete cycle')
     periodic=phase_comparison(state,names,phases,fixture['periodic_relative'],fixture['stable_comparisons_required'])
+    if journal is not None:
+        expected_state='PERIODIC_CONVERGED' if periodic['converged'] else 'BUDGET_EXHAUSTED_NOT_CONVERGED'
+        if journal['assessment']['state']!=expected_state or journal['assessment']['periodic_qualification']!=periodic or (not periodic['converged'] and fixture['cycles']!=reviewed_max_cycles):
+            raise ValueError('assembled prefix did not independently meet stopping criterion')
     result={'complete_active_cycle_passed':True,'periodic_qualification':periodic,
+            'reviewed_max_cycles':reviewed_max_cycles,'accepted_complete_cycles':fixture['cycles'],
             'physical_scope':'low-pressure synthetic one-chamber circulation; no patient or temporal-order claim',
             'accepted_windows':len(raw),'rejected_attempts':sum(x['rejected'] for x in raw),
             'end_time_s':raw[-1]['t1'],'ledger':r,'owned_global_nodes':nodes,'cycle_transport':cycle_transport,

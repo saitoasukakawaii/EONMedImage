@@ -67,3 +67,27 @@ def test_cross_segment_inventory_discontinuity_and_cumulative_drift(tmp_path):
         require_continuity(initial,[1.1e-6,1e-6,1e-6],root,1e-10)
     with pytest.raises(ValueError,match='cumulative'):
         require_continuity([1.1e-6,1e-6,1e-6],end,root,1e-10)
+
+
+def test_next_cycle_decision_from_complete_committed_states(tmp_path):
+    from active_cycle_resume import assess_prefix
+    f={**FIX,'periodic_relative':.001,'stable_comparisons_required':2,'phases':2,'cycles':4}
+    segments=[]
+    # Construct exact phase state records; no native runtime claim.
+    for k in range(3):
+        p=tmp_path/str(k);p.mkdir();segments.append(p)
+        header={'rank':0,'ranks':1,'global_nodes':1,'channels':ID['channels']}
+        with (p/'state_rank0.jsonl').open('w') as o:
+            o.write(json.dumps(header)+'\n')
+            for i in range(2*k+1,2*k+3):
+                o.write(json.dumps({'phase_index':i,'time_s':.8*i/2,'values':[0.]*len(ID['channels'])})+'\n')
+    assert assess_prefix([],0,ID,f)['next_end_phase']==2
+    assert assess_prefix(segments[:2],4,ID,f)['state']=='NEED_MORE_CYCLES'
+    assert assess_prefix(segments,5,ID,f)['state']=='PARTIAL_CYCLE'
+    assert assess_prefix(segments,6,ID,f)['state']=='PERIODIC_CONVERGED'
+    p=segments[-1]/'state_rank0.jsonl'
+    rows=[json.loads(x) for x in p.read_text().splitlines()]
+    rows[-1]['values'][ID['channels'].index('3d.node.1.solid_d.1')]=1e-5
+    p.write_text(''.join(json.dumps(x)+'\n' for x in rows))
+    assert assess_prefix(segments,6,ID,f)['next_end_phase']==8
+    assert assess_prefix(segments,6,ID,{**f,'cycles':3})['state']=='BUDGET_EXHAUSTED_NOT_CONVERGED'
