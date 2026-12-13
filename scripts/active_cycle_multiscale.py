@@ -17,7 +17,7 @@ from eonmedimage.exchange.port_crosswalk import match_patch_geometry
 from eonmedimage.exchange.coupling_ledger import audit_ledger
 
 
-def setup(root,cycles=3,phases=128):
+def setup(root,cycles=3,phases=128,circumferential_support=False):
     if type(cycles)!=int or not 3<=cycles<=12 or type(phases)!=int or not 64<=phases<=512 or phases%4:
         raise ValueError('3–12 complete cycles and 64–512 phases divisible by 4 required')
     period=.8
@@ -67,6 +67,12 @@ def setup(root,cycles=3,phases=128):
              'crosswalk_sha256':digest(root/'crosswalk.json'),
              'junctions':[[['0D',0],['1D',0]],[['1D',1],['3D',0]],[['3D',1],['0D',1]]],
              'scope':'active single-chamber low-pressure synthetic full-cap BE ring; not calibrated physiology'}
+    if circumferential_support:
+        fixture['circumferential_support']={'reviewed':True,'tag':14,'axis':0,'center_lps_m':[0.,0.,0.],
+            'stiffness_pa_m':2000.,'damping_pa_s_m':100.,
+            'max_abs_axial_rotation_rad':1e-5,
+            'scope':'synthetic reviewed reference-circumferential foundation; not patient calibration'}
+        fixture['scope']='active synthetic full-cap closed ring with explicit circumferential support'
     dump_json(root/'fixture.json',fixture)
     print('ACTIVE_FULL_ALE_CAPS',json.dumps(report['ports'],allow_nan=False))
 
@@ -76,5 +82,6 @@ if __name__=='__main__':
     parser.add_argument('output',type=Path)
     parser.add_argument('--cycles',type=int,default=3)
     parser.add_argument('--phases',type=int,default=128)
+    parser.add_argument('--circumferential-support',action='store_true')
     a=parser.parse_args()
-    setup(a.output.resolve(),a.cycles,a.phases)
+    setup(a.output.resolve(),a.cycles,a.phases,a.circumferential_support)
