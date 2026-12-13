@@ -75,5 +75,5 @@ def test_review_link_and_explicit_unsolved_state(tmp_path, monkeypatch):
     failed = da.audit_downstream(*[{**e, "execution": "missing"} for e in entries], gates=gates)
     assert failed["state"] == "PAIRED_NUMERICAL_AUDIT_FAILED"
     # Even an unchanged byte ledger cannot rescue the wrong source review chain.
-    with pytest.raises(ValueError, match="review chain mismatch|edit reconstruction mismatch"):
+    with pytest.raises(ValueError, match="review chain mismatch|edit reconstruction mismatch|handoff evidence binding mismatch"):
         da.audit_downstream({**entries[0], "reviewed": entries[1]["reviewed"]}, entries[1], gates=gates)
