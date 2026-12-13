@@ -67,3 +67,15 @@ eonmedimage flow-plane output/calibrated_flow.npz local_plane_spec.json output/w
 ```
 
 Dissection output is a separate visualization/anatomy bundle, not an EONMesh recipe or conforming FSI mesh. Flow specs are described in the MEDIMG-12–18 document.
+
+
+## Anatomy closure follow-up
+
+For reviewed combined-lumen segmentation, the dissection specification may provide `combined_lumen` instead of explicit `tears`. Candidate components must bridge both independently labelled lumina and remain outside the flap. A voxel-exact shared-node interface reference and integrity checker are available:
+
+```bash
+eonmedimage dissection-check output/dissection
+eonmedimage dissection-interfaces output/dissection output/interfaces.npz
+```
+
+See [anatomy closure](docs/MEDIMG_ANATOMY_CLOSURE.md) for schema, orientation, validation and limitations. This NPZ is a diagnostic reference, not a solver-ready mesh.
