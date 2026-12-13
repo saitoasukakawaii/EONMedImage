@@ -186,6 +186,26 @@ int main(int argc,char** argv){
         require(geometry["geometry_and_tags_unchanged"].as<bool>()&&geometry["runtime_external_normal_axes"]["1"].as<int>()==0&&
                 geometry["runtime_external_normal_axes"]["2"].as<int>()==0,"explicit full cap geometry policy");
         cfg.fsi.external_normal_axes={{1,0},{2,0}};
+        // Runtime-only physical support: explicit review, never infer from
+        // a segmentation or silently change the existing normal foundation.
+        if(f["circumferential_support"]){
+#ifdef MEDIMG_CIRCUMFERENTIAL_SUPPORT
+            const auto spec=f["circumferential_support"];
+            require(spec["reviewed"].as<bool>()&&spec["tag"].as<int>()==14&&spec["axis"].as<int>()==0,
+                    "explicit reviewed axial circumferential support required");
+            const auto center=spec["center_lps_m"].as<std::vector<double>>();
+            eonsim::FsiConfig::CircumferentialSupport support;
+            support.axis=spec["axis"].as<int>();
+            support.stiffness=spec["stiffness_pa_m"].as<double>();support.damping=spec["damping_pa_s_m"].as<double>();
+            require(center.size()==3&&std::all_of(center.begin(),center.end(),[](double v){return std::isfinite(v);})&&
+                    std::isfinite(support.stiffness)&&support.stiffness>0&&std::isfinite(support.damping)&&support.damping>=0,
+                    "invalid circumferential support parameters");
+            std::copy(center.begin(),center.end(),support.center.begin());
+            cfg.fsi.external_circumferential_supports.emplace(14,support);
+#else
+            throw std::invalid_argument("reviewed circumferential support requires the pinned optional native overlay");
+#endif
+        }
         auto one=std::make_unique<eon::cardio1d::CoupledNetwork>(YAML::LoadFile((root/"native/cardio1d.yaml").string()));
         require(one->ports().size()==2&&one->ports()[0].node==1&&one->ports()[1].node==2&&
                 one->ports()[0].end==eon::cardio1d::End::inlet&&one->ports()[1].end==eon::cardio1d::End::outlet,"native 1D port ordering");

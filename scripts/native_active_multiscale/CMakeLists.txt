@@ -16,3 +16,12 @@ add_subdirectory("${EON_COUPLING_SOURCE}" coupling EXCLUDE_FROM_ALL)
 add_executable(medimg-native-active-multiscale run.cpp)
 target_compile_features(medimg-native-active-multiscale PRIVATE cxx_std_20)
 target_link_libraries(medimg-native-active-multiscale PRIVATE EON::CardioCoupling0D EON::CardioCoupling1D EON::CardioCouplingFSI)
+
+# Explicitly opt in only after applying the independent pinned native overlay.
+option(MEDIMG_ENABLE_CIRCUMFERENTIAL_SUPPORT "Enable reviewed native circumferential foundation" OFF)
+if(MEDIMG_ENABLE_CIRCUMFERENTIAL_SUPPORT)
+  target_compile_definitions(medimg-native-active-multiscale PRIVATE MEDIMG_CIRCUMFERENTIAL_SUPPORT=1)
+  add_executable(medimg-verify-circumferential verify_circumferential.cpp)
+  target_link_libraries(medimg-verify-circumferential PRIVATE EONSim::kernels)
+  target_compile_features(medimg-verify-circumferential PRIVATE cxx_std_17)
+endif()

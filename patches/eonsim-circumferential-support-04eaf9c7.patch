@@ -1,0 +1,152 @@
+diff --git a/include/eonsim/config.hpp b/include/eonsim/config.hpp
+--- a/include/eonsim/config.hpp
++++ b/include/eonsim/config.hpp
+@@ -179,6 +179,13 @@
+     bool pressure_face_history=false; ///< Per-tag CSV on accepted FSI steps, independent of VTU output.
+     int checkpoint_interval=1; ///< Accepted-step cadence when checkpointing; always save a successful requested endpoint.
+-    FsiDomains domains;
+-    std::optional<double> stabilization_tau;
++    FsiDomains domains;
++    // Runtime-only, axis-aligned reference circumferential foundation.
++    struct CircumferentialSupport {
++        int axis=0;
++        Space3::Vector<double> center{};
++        double stiffness=0,damping=0;
++    };
++    std::map<int,CircumferentialSupport> external_circumferential_supports;
++    std::optional<double> stabilization_tau;
+     std::optional<double> stabilization_time_scale; ///< Fixed time in the cellwise model, in seconds.
+     bool regular_tet_stabilization=false; ///< Current, permutation-invariant metric for SUPG/PSPG and grad-div.
+diff --git a/include/eonsim/solid_element.hpp b/include/eonsim/solid_element.hpp
+--- a/include/eonsim/solid_element.hpp
++++ b/include/eonsim/solid_element.hpp
+@@ -30,5 +30,9 @@
+     Tri3Topology::Nodal<int> nodes;
+     TriangleGeometry geometry; ///< Normal and area in the reference configuration.
+-    double stiffness, damping;
++    double stiffness, damping;
++    // Optional reference circumferential unit direction at each face node.
++    // Zero coefficients preserve the legacy normal-only support.
++    Tri3Topology::Nodal<Point> circumferential{};
++    double circumferential_stiffness=0,circumferential_damping=0;
+     /// d_stage = reference_displacement + displacement_dt * velocity.
+     /// A supplied solid element receives the internal restoring residual and optional velocity tangent.
+diff --git a/src/physics/solid_element.cpp b/src/physics/solid_element.cpp
+--- a/src/physics/solid_element.cpp
++++ b/src/physics/solid_element.cpp
+@@ -35,7 +35,34 @@
+         }
+     }
+-    return balance;
+-}
+-Tet4Vector::State<double> WallSupportFace::action(const Tet4Vector::State<double>& direction,
++    if(circumferential_stiffness!=0.||circumferential_damping!=0.) {
++        Tri3Topology::Nodal<double> td{},tv{};
++        for(int a=0;a<Tri3Topology::nodes;++a) {
++            for(int i=0;i<Space3::dimension;++i) {
++                const auto row=Tet4Vector::dof(nodes[a],i);
++                td[a]+=circumferential[a][i]*reference_displacement[row];
++                tv[a]+=circumferential[a][i]*velocity[row];
++            }
++            td[a]+=displacement_dt*tv[a];
++        }
++        const double chain=circumferential_stiffness*displacement_dt+circumferential_damping;
++        for(int a=0;a<Tri3Topology::nodes;++a) for(int b=0;b<Tri3Topology::nodes;++b) {
++            const double mass=geometry.area*Tri3Topology::mass_weight(a,b);
++            const double force=mass*(circumferential_stiffness*td[b]+circumferential_damping*tv[b]);
++            balance.spring_energy+=.5*circumferential_stiffness*mass*td[a]*td[b];
++            balance.dissipation+=circumferential_damping*mass*tv[a]*tv[b];
++            balance.power_on_wall-=tv[a]*force;
++            if(!assembly)continue;
++            for(int i=0;i<Space3::dimension;++i) {
++                const auto row=Tet4Vector::dof(nodes[a],i);
++                assembly->residual[row]+=circumferential[a][i]*force;
++                if(compute_tangent)for(int j=0;j<Space3::dimension;++j)
++                    assembly->tangent[Tet4Vector::matrix(row,Tet4Vector::dof(nodes[b],j))]
++                        +=mass*chain*circumferential[a][i]*circumferential[b][j];
++            }
++        }
++    }
++    return balance;
++}
++Tet4Vector::State<double> WallSupportFace::action(const Tet4Vector::State<double>& direction,
+     double displacement_dt) const
+ {
+@@ -54,6 +81,19 @@
+             result[Tet4Vector::dof(nodes[a],i)]+=geometry.normal[i]*force;
+     }
+-    for(double value:result) if(!std::isfinite(value))
+-        throw std::runtime_error("Nonfinite wall support tangent action");
++    if(circumferential_stiffness!=0.||circumferential_damping!=0.) {
++        Tri3Topology::Nodal<double> projected{};
++        for(int a=0;a<Tri3Topology::nodes;++a)for(int i=0;i<Space3::dimension;++i)
++            projected[a]+=circumferential[a][i]*direction[Tet4Vector::dof(nodes[a],i)];
++        const double chain=circumferential_stiffness*displacement_dt+circumferential_damping;
++        for(int a=0;a<Tri3Topology::nodes;++a) {
++            double force=0.;
++            for(int b=0;b<Tri3Topology::nodes;++b)
++                force+=geometry.area*Tri3Topology::mass_weight(a,b)*chain*projected[b];
++            for(int i=0;i<Space3::dimension;++i)
++                result[Tet4Vector::dof(nodes[a],i)]+=circumferential[a][i]*force;
++        }
++    }
++    for(double value:result) if(!std::isfinite(value))
++        throw std::runtime_error("Nonfinite wall support tangent action");
+     return result;
+ }
+diff --git a/src/physics/fsi.cpp b/src/physics/fsi.cpp
+--- a/src/physics/fsi.cpp
++++ b/src/physics/fsi.cpp
+@@ -336,5 +336,16 @@
+     const std::vector<int> pressure_tags=dual?f.domains.pressure_tags:std::vector<int>{1};
+     std::vector<TaggedPressureFace> pressure_faces;
+-    const auto& supports=domains.wall_supports;
++    const auto& supports=domains.wall_supports;
++    const auto& circumferential=f.external_circumferential_supports;
++    output_stage(comm,"circumferential support configuration",[&] {
++        if(!circumferential.empty()&&(!f.external_window||!Elastic||!dual||mesh.reference_projection))
++            throw std::invalid_argument("Circumferential support requires reviewed conforming external elastic FSI");
++        for(const auto& [tag,x]:circumferential){
++            if(!supports.count(tag)||x.axis<0||x.axis>2||
++               !std::isfinite(x.stiffness)||!std::isfinite(x.damping)||x.stiffness<=0||x.damping<0||
++               !std::all_of(x.center.begin(),x.center.end(),[](double v){return std::isfinite(v);}))
++                throw std::invalid_argument("Invalid circumferential wall support");
++        }
++    });
+     std::vector<std::size_t> support_offsets;
+     std::vector<CellWallSupport> support_faces;
+@@ -381,6 +392,17 @@
+                             Tri3Topology::Nodal<Point> points;
+                             for(int a=0;a<Tri3Topology::nodes;++a) points[a]=reference[face[a]];
+-                            support_faces.push_back({element,{face,triangle_geometry(points,reference[skip]),
+-                                                                support->second.stiffness,support->second.damping}});
++                            support_faces.push_back({element,{face,triangle_geometry(points,reference[skip]),
++                                                                support->second.stiffness,support->second.damping}});
++                            if(const auto found=circumferential.find(support->first);found!=circumferential.end()){
++                                auto& dst=support_faces.back().face;
++                                const auto& x=found->second;
++                                dst.circumferential_stiffness=x.stiffness;dst.circumferential_damping=x.damping;
++                                const int j=(x.axis+1)%3,k=(x.axis+2)%3;
++                                for(int a=0;a<Tri3Topology::nodes;++a){
++                                    const double y=points[a][j]-x.center[j],z=points[a][k]-x.center[k],r=std::hypot(y,z);
++                                    if(!std::isfinite(r)||r<=0.)throw std::invalid_argument("Circumferential support vertex lies on axis");
++                                    dst.circumferential[a][j]=-z/r;dst.circumferential[a][k]=y/r;
++                                }
++                            }
+                         }
+                     }
+diff --git a/src/physics/fsi/state.cpp b/src/physics/fsi/state.cpp
+--- a/src/physics/fsi/state.cpp
++++ b/src/physics/fsi/state.cpp
+@@ -251,5 +251,10 @@
+         if(support.stiffness>0||support.damping>0)
+             signature_values.insert(signature_values.end(),{20510.,double(tag),support.stiffness,support.damping});
+-    if(!config.time_control.events.empty()) {
++    // Bind the added physical foundation without changing legacy signatures.
++    for(const auto& [tag,x]:f.external_circumferential_supports){
++        signature_values.insert(signature_values.end(),{20611.,double(tag),double(x.axis),x.stiffness,x.damping});
++        signature_values.insert(signature_values.end(),x.center.begin(),x.center.end());
++    }
++    if(!config.time_control.events.empty()) {
+         signature_values.push_back(20502.);
+         signature_values.insert(signature_values.end(),config.time_control.events.begin(),config.time_control.events.end());
