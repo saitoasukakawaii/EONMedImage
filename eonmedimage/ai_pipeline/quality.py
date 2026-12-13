@@ -118,6 +118,7 @@ def compare(reference,predictions,labels):
 
 def consensus(reference,predictions,labels):
     """Vote only; ties abstain to 0 and require review; entropy is not calibrated."""
+    labels=tuple(labels)
     pairs=compare(reference,predictions,labels)
     ids=(0,*labels)
     # Streaming per-class counts avoids storing a class-by-volume probability tensor.

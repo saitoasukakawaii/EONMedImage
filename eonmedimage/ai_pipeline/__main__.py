@@ -17,11 +17,23 @@ def main(argv=None):
     a=sub.add_parser("check"); a.add_argument("directory")
     a=sub.add_parser("review"); a.add_argument("input"); a.add_argument("prediction"); a.add_argument("spec"); a.add_argument("output")
     a.add_argument("--approve",action="store_true"); a.add_argument("--ground-truth"); a.add_argument("--min-dice",type=float)
+    for name in ("prepare-cfd","prepare-fsi"):
+        a=sub.add_parser(name); a.add_argument("evidence"); a.add_argument("handoff_spec"); a.add_argument("output")
     args=p.parse_args(argv)
     if args.command=="inventory": print(inventory_digest(args.directory)); return 0
     if args.command=="check":
         result=check_evidence(args.directory)
         print(json.dumps(result,allow_nan=False)); return 0 if result["passed"] else 2
+    if args.command in ("prepare-cfd","prepare-fsi"):
+        from .anatomy import prepare_reviewed_cfd,prepare_reviewed_fsi
+        doc=json.loads(Path(args.handoff_spec).read_text(encoding="utf-8"))
+        if args.command=="prepare-cfd":
+            if set(doc)-{"mapping","geometry","connections"}: raise ValueError("unknown CFD handoff keys")
+            prepare_reviewed_cfd(args.evidence,doc["mapping"],doc["geometry"],args.output,connections=doc.get("connections",()))
+        else:
+            if set(doc)-{"mapping","physics","allow_disconnected_false_lumen"}: raise ValueError("unknown FSI handoff keys")
+            prepare_reviewed_fsi(args.evidence,doc["mapping"],doc["physics"],args.output,allow_disconnected_false_lumen=doc.get("allow_disconnected_false_lumen",False))
+        print(json.dumps({"state":"PREPARED_NOT_SOLVED"})); return 0
     doc=json.loads(Path(args.spec).read_text(encoding="utf-8"))
     if set(doc)-{"model","config"}: raise ValueError("unknown model configuration keys")
     spec=ModelSpec(**doc["model"])

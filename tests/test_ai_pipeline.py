@@ -97,3 +97,45 @@ def test_monai_pinned_torchscript(tmp_path):
     bad=ModelSpec("monai","fixture","1","0"*64,"CT_BODY",(1,2),(1,))
     with pytest.raises(ValueError,match="SHA256"):
         default_registry().run(src,bad,model_path=path,roi_size=(5,5,5),mean=0,std=1)
+
+
+def test_nvidia_subprocess_contract(tmp_path):
+    pytest.importorskip("SimpleITK")
+    import sys
+    from eonmedimage.exchange.bundle import digest
+    src,pred,_=sample()
+    src=src.with_data(pred.data.astype(np.uint16),"intensity")
+    root=tmp_path/"skills_repo"
+    skill=root/"skills/nv-segment-ct"
+    weights=skill/"bundle"; weights.mkdir(parents=True)
+    (weights/"model").write_bytes(b"synthetic-only")
+    scripts=skill/"scripts"; scripts.mkdir()
+    script=scripts/"run_vista3d.py"
+    script.write_text("import sys,json,shutil\nfrom pathlib import Path\n"
+                      "out=Path(sys.argv[sys.argv.index('--output-dir')+1])/'result.nii.gz'\n"
+                      "shutil.copyfile(sys.argv[1],out)\n"
+                      "print(json.dumps({'output':{'path':str(out),'label_set_valid':True}}))\n")
+    spec=ModelSpec("nv-segment-ct","contract-fixture","1",inventory_digest(weights),"CT_BODY",(1,2),(1,2))
+    config=dict(skills_root=root,python=sys.executable,weights_root=weights,script_sha256=digest(script))
+    result=default_registry().run(src,spec,**config)
+    assert np.array_equal(result.data,pred.data)
+    (weights/"model").write_bytes(b"changed")
+    with pytest.raises(ValueError,match="SHA256"):
+        default_registry().run(src,spec,**config)
+
+def test_reviewed_cfd_handoff(tmp_path):
+    pytest.importorskip("vtk")
+    from eonmedimage.phantoms import tube
+    from eonmedimage.ai_pipeline.anatomy import prepare_reviewed_cfd
+    from eonmedimage.exchange.bundle import check_bundle
+    src,mask=tube()
+    labels=src.with_data(mask.data.astype(np.uint32),"label")
+    spec=ModelSpec("mock","tube","1","a"*64,"CT_BODY",(1,),(1,))
+    receipt=review(src,labels,spec,approved=True)
+    evidence=write_evidence(tmp_path/"evidence",src,labels,spec,receipt=receipt)
+    geometry=json.loads((__import__("pathlib").Path(__file__).resolve().parents[1]/"examples/tube_ports.json").read_text())
+    path=prepare_reviewed_cfd(evidence,{"aorta":1},geometry,tmp_path/"handoff")
+    assert check_bundle(path/"case")
+    handoff=json.loads((path/"ai_handoff.json").read_text())
+    assert handoff["prediction_sha256"]==receipt["prediction_sha256"]
+    assert "manifest.json" in handoff["downstream_files"]
