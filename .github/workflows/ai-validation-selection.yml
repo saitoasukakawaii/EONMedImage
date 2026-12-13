@@ -1,0 +1,31 @@
+name: AI validation-volume checkpoint selection
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/checkpoint_selection.py'
+      - 'eonmedimage/ai_pipeline/box_cascade.py'
+      - 'scripts/ai_checkpoint_selection.py'
+      - 'tests/test_ai_checkpoint_selection.py'
+      - '.github/workflows/ai-validation-selection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ai-validation-selection-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validation-selection-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]' 'monai>=1.3,<2'
+      - run: python -m pytest -q tests/test_ai_checkpoint_selection.py
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+      - run: python scripts/ai_checkpoint_selection.py --help

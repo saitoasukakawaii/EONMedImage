@@ -20,22 +20,24 @@ from .patch_training import train_patches
 from .localization import coverage,check_geometry
 from .evidence import write_evidence,check_evidence
 from .median_locator import SCHEMA as MEDIAN_SCHEMA,check_median_locator
+from .checkpoint_selection import select_checkpoints,validate_policy as validate_selection_policy
 
 def _code():
     root=Path(__file__).parent
     return {k:digest(root/k) for k in ("box_cascade.py","global_localizer.py","cascade.py",
-            "cascade_study.py","localization.py","streaming.py","evidence.py","median_locator.py","patch_sampling.py","volume_cache.py")}
+            "cascade_study.py","localization.py","streaming.py","evidence.py","median_locator.py","patch_sampling.py","volume_cache.py","checkpoint_selection.py")}
 
 def _spec(doc):
     required={"strategy","fine","fine_spacing_mm","min_development_coverage","min_test_dice",
               "max_roi_voxels","max_output_voxels","max_host_bytes"}
-    if not isinstance(doc,dict) or not required<=set(doc) or set(doc)-required-{"cache_max_bytes"} or doc["strategy"] not in ("median","learned"):
+    if not isinstance(doc,dict) or not required<=set(doc) or set(doc)-required-{"cache_max_bytes","checkpoint_selection"} or doc["strategy"] not in ("median","learned"):
         raise ValueError("explicit frozen locator strategy and fine policy required")
     if "cache_max_bytes" in doc and (type(doc["cache_max_bytes"])is not int or doc["cache_max_bytes"]<1):
         raise ValueError("positive cache disk budget required")
     fine=doc["fine"]
     if set(fine)!={"model","policy"} or fine["model"].get("classes")!=3 or fine["policy"]["loss"].get("thin_ids"):
         raise ValueError("fine model must use explicit background/TL/FL classes")
+    if "checkpoint_selection" in doc: validate_selection_policy(doc["checkpoint_selection"],fine["policy"]["epochs"])
     s=doc["fine_spacing_mm"]
     if s is not None and (not isinstance(s,list) or len(s)!=3 or not np.isfinite(s).all() or min(s)<=0):
         raise ValueError("positive physical fine spacing or native spacing required")
@@ -151,6 +153,34 @@ def _fine_config(root,dev,spec,*,reuse):
         cfg["cache_dir"]=str(cache)
     return _freeze_config(root,"fine",cfg)
 
+def _fine_publication(root,dev,config,spec,device,*,reuse,verify_only=False):
+    if "checkpoint_selection" not in spec:
+        return _model_receipt(root,"fine",dev,config,device)
+    import shutil,tempfile
+    directory=root/"fine-run"
+    selected=select_checkpoints(dev,directory,root/"fine-selection",spec["checkpoint_selection"],
+                                 device=device,max_host_bytes=spec["max_host_bytes"],reuse=reuse,verify_only=verify_only)
+    training=json.loads((directory/"contract.json").read_text())
+    if training["configuration"]!=json.loads(config.read_text()) or training["device"]!=device:
+        raise ValueError("selected fine model training policy differs")
+    record={"stage":"fine","training_contract_sha256":digest(directory/"contract.json"),
+            "last_checkpoint_sha256":digest(directory/f"epoch-{training['configuration']['policy']['epochs']:06d}"/"checkpoint.pt"),
+            "development_sha256":digest(dev),"asset_sha256":selected["model_sha256"],
+            "selection_sha256":digest(root/"fine-selection"/"selection.json"),
+            "selected_epoch":selected["selected_epoch"]}
+    asset=root/"fine.pt"; receipt=root/"fine-model.json"
+    if receipt.exists():
+        if not asset.is_file() or asset.is_symlink() or json.loads(receipt.read_text())!=record or digest(asset)!=record["asset_sha256"]:
+            raise ValueError("selected fine publication differs")
+        return record
+    if verify_only or asset.exists() or asset.is_symlink():
+        raise ValueError("incomplete fine model publication")
+    with tempfile.TemporaryDirectory(prefix=".fine-selected-",dir=root) as d:
+        tmp=Path(d)/"model.pt"; shutil.copyfile(root/"fine-selection"/"model.pt",tmp)
+        if digest(tmp)!=record["asset_sha256"]: raise ValueError("selected model copy differs")
+        os.rename(tmp,asset)
+    dump_json(receipt,record); return record
+
 def train_box_cascade(manifest,localizer,specification,directory,*,device="cpu",reuse=False):
     spec=json.loads(Path(specification).read_text()); _spec(spec)
     device=resolve_device(device); locator=_check_localizer(manifest,localizer,spec["strategy"])
@@ -168,7 +198,7 @@ def train_box_cascade(manifest,localizer,specification,directory,*,device="cpu",
         dev=_prepare_fine(manifest,root/"fine-dev",locator,spec,reuse=reuse)
         config=_fine_config(root,dev,spec,reuse=reuse)
         train_patches(dev,config,root/"fine-run",device=device,resume=reuse)
-        record=_model_receipt(root,"fine",dev,config,device)
+        record=_fine_publication(root,dev,config,spec,device,reuse=reuse)
         result={"state":"TRAINED_NOT_HELD_OUT_QUALIFIED","contract_sha256":digest(root/"contract.json"),
                 "fine_data_receipt_sha256":digest(dev.parent/"receipt.json"),"fine_model":record,
                 "scope":"frozen image-derived box and fine model; no held-out qualification"}
@@ -213,7 +243,7 @@ def _checked_training(manifest,directory):
             raise ValueError("fine cache manifest differs")
         from .volume_cache import CachedCase
         for a in dev_cases: CachedCase(cache,dev,a.id)
-    record=_model_receipt(root,"fine",dev,cfg,c["device"])
+    record=_fine_publication(root,dev,cfg,s,c["device"],reuse=True,verify_only=True)
     if record!=r["fine_model"]: raise ValueError("fine model receipt differs")
     return root,c,s,locator,r
 
