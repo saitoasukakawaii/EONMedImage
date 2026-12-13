@@ -31,6 +31,10 @@ def main(argv=None):
     a=sub.add_parser('openings'); a.add_argument('mask'); a.add_argument('spec')
     a=sub.add_parser('check'); a.add_argument('directory')
     a=sub.add_parser('phantom'); a.add_argument('output'); a.add_argument('--taper',type=float,default=0.)
+    a=sub.add_parser('dissection'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('dissection-phantom'); a.add_argument('output')
+    a=sub.add_parser('flow-import'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('flow-plane'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
     args=p.parse_args(argv)
     try:
         c=args.command
@@ -64,6 +68,27 @@ def main(argv=None):
             from .phantoms import tube
             dest=Path(args.output); dest.mkdir(parents=True,exist_ok=False)
             image,mask=tube(taper=args.taper); write_volume(image,dest/'image.npz'); write_volume(mask,dest/'reference_mask.npz'); return 0
+        if c in ('dissection','dissection-phantom'):
+            from .vascular.dissection import Dissection,Tear,phantom
+            from .exchange.dissection import export_dissection
+            if c=='dissection-phantom': anatomy=phantom()
+            else:
+                spec=_json(args.spec); base=Path(args.spec).resolve().parent
+                def read(name): return read_volume(base/name,'mask')
+                anatomy=Dissection(read(spec['true_lumen']),read(spec['false_lumen']),read(spec['flap']),tuple(Tear(t['name'],read(t['path'])) for t in spec.get('tears',[])),read(spec['wall']) if 'wall' in spec else None,read(spec['thrombus']) if 'thrombus' in spec else None)
+            export_dissection(args.output,anatomy); return 0
+        if c=='flow-import':
+            from .hemodynamics.flow import flow_from_components,write_flow
+            spec=_json(args.spec); base=Path(args.spec).resolve().parent
+            flow=flow_from_components([[base/p for p in row] for row in spec['frames']],spec['times_s'],basis=spec['basis'],velocity_units=spec['velocity_units']); write_flow(flow,args.output); return 0
+        if c=='flow-plane':
+            import numpy as np
+            from .hemodynamics.flow import read_flow,write_waveform
+            from .vascular.contours import Frame
+            spec=_json(args.spec); base=Path(args.spec).resolve().parent; flow=read_flow(args.flow)
+            f=Frame(spec['origin_mm'],spec['u'],spec['v'],spec['normal'])
+            mask=np.load(base/spec['mask_npy'],allow_pickle=False)
+            _,q=flow.sample_plane(f,spec['u_mm'],spec['v_mm'],mask); write_waveform(flow.times_s,q,args.output); return 0
         raise AssertionError(c)
     except (ValueError,RuntimeError,OSError,KeyError,TypeError) as exc:
         print(f'eonmedimage: {exc}',file=sys.stderr); return 2

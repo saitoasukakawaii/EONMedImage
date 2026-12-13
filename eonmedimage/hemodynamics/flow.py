@@ -84,3 +84,25 @@ def write_waveform(times_s,flow_m3_s,path):
     if t.ndim!=1 or len(t)<2 or q.shape!=t.shape or not np.isfinite(t).all() or not np.isfinite(q).all() or (np.diff(t)<=0).any(): raise ValueError('finite monotonic flow waveform required')
     with open(path,'x',newline='',encoding='utf-8') as f:
         w=csv.writer(f); w.writerow(['time_s','flow_m3_s']); w.writerows(zip(t,q))
+
+
+def flow_from_components(frames,times_s,*,basis,velocity_units):
+    """Import calibrated scalar component volumes, three per frame, on one physical grid.
+    basis is LPS, RAS, or image_axes; image axes are the spatial direction columns.
+    No vendor phase encoding or motion correction is inferred.
+    """
+    from ..io.volume import read_volume
+    scales={'m/s':1.,'cm/s':.01,'mm/s':.001}
+    if basis not in ('LPS','RAS','image_axes') or velocity_units not in scales: raise ValueError('explicit supported basis and velocity units required')
+    ref=None; values=[]
+    for frame in frames:
+        if len(frame)!=3: raise ValueError('three velocity component volumes per phase required')
+        fields=[read_volume(p) for p in frame]
+        if ref is None: ref=fields[0]
+        if any(f.shape!=ref.shape or not f.spatial.same(ref.spatial) for f in fields): raise ValueError('flow component grids differ; explicitly register first')
+        values.append(np.stack([f.data for f in fields],axis=-1))
+    if ref is None: raise ValueError('empty flow frame list')
+    v=np.asarray(values,float)*scales[velocity_units]
+    if basis=='RAS': v*=np.array([-1,-1,1])
+    elif basis=='image_axes': v=v@ref.spatial.direction.T
+    return FlowSeries(v,times_s,ref.spatial)

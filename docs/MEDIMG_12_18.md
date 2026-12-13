@@ -27,3 +27,9 @@ Research-only development baseline, not clinical software. MEDIMG-01–11 are pr
 ## Privacy and reproducibility
 
 Do not commit any patient data, raw headers, real geometry, logs or checkpoints to this public repo. Deleting DICOM fields alone is not anonymization. Model weights must be trusted local inputs, reviewed for license and security. Use headless batch processing where possible. Clinical use is outside scope.
+
+## Headless advanced CLI
+
+`dissection` takes a JSON object with relative `true_lumen`, `false_lumen`, `flap` binary image paths, optional `wall` and `thrombus`, and `tears` as a list of `{name,path}`. All labels must align and be exclusive. `dissection-phantom` generates the analytic labels. Output has a distinct checksum manifest; no solver-ready configuration is emitted.
+
+`flow-import` takes `frames` (one list of three relative scalar volume paths per phase), `times_s`, explicit `basis` (LPS/RAS/image_axes) and `velocity_units` (m/s, cm/s or mm/s). It converts only calibrated components. `flow-plane` takes the resulting NPZ and JSON with `origin_mm`, orthonormal `u`, `v`, `normal`, regular `u_mm`, `v_mm` sample axes, and `mask_npy` relative path to a boolean 2D mask. Output CSV has columns `time_s,flow_m3_s`. No mesh boundary application is implied; verify signs and time convention before solver use.

@@ -88,3 +88,32 @@ def test_sitk_registration_identity():
     v=ImageVolume(a); out,t,report=register(v,v,iterations=30)
     assert out.spatial.same(v.spatial) and np.mean((out.data-a)**2)<1e-3
     assert np.linalg.norm(displacement_at([[10,13,11]],t))<1.
+
+
+def test_flow_component_basis_and_cli(tmp_path):
+    from eonmedimage.io.volume import write_volume
+    from eonmedimage.hemodynamics.flow import flow_from_components
+    from eonmedimage.cli import main
+    import json
+    sp=Spatial([0,0,0],[1,1,1],[[0,-1,0],[1,0,0],[0,0,1]])
+    paths=[]
+    for i,n in enumerate([100,200,300]):
+        p=tmp_path/f'component{i}.npz'; write_volume(ImageVolume(np.full((7,7,7),n),sp),p); paths.append(p)
+    f=flow_from_components([paths,paths],[0,.5],basis='image_axes',velocity_units='cm/s')
+    np.testing.assert_allclose(f.velocity[0,0,0,0],[-2,1,3]);
+    f=flow_from_components([paths,paths],[0,.5],basis='RAS',velocity_units='cm/s'); np.testing.assert_allclose(f.velocity[0,0,0,0],[-1,-2,3])
+    cfg=tmp_path/'spec.json'; cfg.write_text(json.dumps({'frames':[[p.name for p in paths]]*2,'times_s':[0,.5],'basis':'LPS','velocity_units':'cm/s'}))
+    dest=tmp_path/'flow.npz'; assert main(['flow-import',str(cfg),str(dest)])==0
+    mask=tmp_path/'mask.npy'; np.save(mask,np.ones((3,3),bool)); cfg.write_text(json.dumps({'origin_mm':sp.world([3,3,3]).tolist(),'u':[1,0,0],'v':[0,1,0],'normal':[0,0,1],'u_mm':[-1,0,1],'v_mm':[-1,0,1],'mask_npy':mask.name}))
+    out=tmp_path/'q.csv'; assert main(['flow-plane',str(dest),str(cfg),str(out)])==0
+    q=np.loadtxt(out,delimiter=',',skiprows=1); np.testing.assert_allclose(q[:,1],27e-6)
+
+
+def test_dissection_export_cli(tmp_path):
+    from eonmedimage.cli import main
+    from eonmedimage.exchange.bundle import digest
+    import json
+    d=tmp_path/'d'; assert main(['dissection-phantom',str(d)])==0
+    m=json.loads((d/'manifest.json').read_text()); assert m['schema']=='eonmedimage.dissection-research'; assert 'eonmesh.json' not in m['files']
+    assert all(digest(d/p)==sha for p,sha in m['files'].items())
+    a=json.loads((d/'anatomy.json').read_text()); assert a['geometry_role']=='visualization_only_not_conforming_FSI'; assert len(a['tear_files'])==2

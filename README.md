@@ -58,3 +58,12 @@ See [architecture](docs/architecture.md), [MEDIMG-01–11 evidence](docs/MEDIMG_
 ## MEDIMG-12–18 experimental additions
 
 See [validation and remaining gates](docs/MEDIMG_12_18.md). The Slicer bridge is in `extensions/slicer`. Python APIs support explicitly labelled dissection and tears, thickness provenance, PC-MRI phase calibration and flow quadrature, LPS vector flow planes, affine resampling and optional SimpleITK registration, and opt-in local MONAI/nnU-Net inference. No trained clinical model, automated tear identification, measured wall guarantee, conforming patient-specific FSI mesh, or clinical validation is supplied. No automatic patient data upload or weight download.
+
+```bash
+eonmedimage dissection-phantom output/dissection
+eonmedimage dissection local_label_spec.json output/patient_anatomy
+eonmedimage flow-import local_flow_spec.json output/calibrated_flow.npz
+eonmedimage flow-plane output/calibrated_flow.npz local_plane_spec.json output/waveform.csv
+```
+
+Dissection output is a separate visualization/anatomy bundle, not an EONMesh recipe or conforming FSI mesh. Flow specs are described in the MEDIMG-12–18 document.
