@@ -1,5 +1,6 @@
 """New three-repository synthetic smoke test; no automatic patient case construction."""
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -43,15 +44,25 @@ def main():
         subprocess.run([str(exe),'-case',str(case/'case.yaml')],cwd=case,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=args.timeout)
     # Solver outputs must be readable, finite, and contain both time levels.
     import meshio
-    outputs=sorted(case.glob('smoke*.vtu'))
-    if not outputs: raise ValueError('solver returned without VTU output')
+    with (case/'smoke.csv').open(newline='',encoding='utf-8') as f:
+        rows=list(csv.DictReader(f))
+    if [int(row['step']) for row in rows]!=[1,2] or not np.allclose([float(row['time']) for row in rows],[.001,.002],rtol=0,atol=1e-12):
+        raise ValueError('solver did not accept both requested steps')
+    for row in rows:
+        if not all(np.isfinite(float(value)) for value in row.values()):
+            raise ValueError('nonfinite solver history')
+        if max(abs(float(row[k])-1) for k in ('endpoint_min_fluid_j','endpoint_min_solid_j'))>1e-8:
+            raise ValueError('homogeneous reference unexpectedly deformed')
+        if abs(float(row['residual']))>1e-8: raise ValueError('accepted residual exceeds smoke tolerance')
+    outputs=[case/f'smoke_step{i}{suffix}.vtu' for i in (1,2) for suffix in ('','_solid')]
+    if not all(x.is_file() for x in outputs): raise ValueError('missing accepted-step fluid/solid fields')
     for out in outputs:
         m=meshio.read(out)
         if not len(m.points) or not np.isfinite(m.points).all() or any(not np.isfinite(v).all() for v in m.point_data.values()):
             raise ValueError('invalid solver field output')
     evidence={'scope':'homogeneous synthetic integration smoke only','solver_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
               'mesh_tetrahedra':report['tetrahedra'],'interface_nodes':report['interface_nodes'],
-              'solver_return_code':0,'vtu_files':[p.name for p in outputs],
+              'solver_return_code':0,'accepted_steps':[1,2],'max_residual':max(float(row['residual']) for row in rows),'vtu_files':[p.name for p in outputs],
               'note':'does not establish nonzero-load FSI accuracy or patient validation'}
     (root/'receipt.json').write_text(json.dumps(evidence,indent=2))
     print(json.dumps(evidence,indent=2))

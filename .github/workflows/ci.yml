@@ -116,13 +116,14 @@ jobs:
       - run: python -m pip install '.[medical]'
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth libxcb-xinerama0 libxcb-cursor0 libxkbcommon-x11-0 libgl1 libopengl0 libglu1-mesa libnss3 libxt6t64 libxrender1 libpulse0t64
+          sudo apt-get install -y xvfb xauth libxcb-xinerama0 libxcb-cursor0 libxkbcommon-x11-0 libgl1 libopengl0 libglu1-mesa libnss3 libxt6t64 libxrender1 libpulse0
       - run: |
           curl -fL --retry 3 --max-time 300 https://download.slicer.org/bitstream/6aa1beb7ce9de556d3010204 -o "$RUNNER_TEMP/slicer.tar.gz"
           echo "ac76c5061a8fff20d4e59732855f74360930fd4891450085bcbc6a8eb1a1f4ade9a1ca4fc633142661b714dbe8c4604306079f9546e52053faa5e6f99410cf76  $RUNNER_TEMP/slicer.tar.gz" | sha512sum -c -
           mkdir "$RUNNER_TEMP/slicer"
           tar -xzf "$RUNNER_TEMP/slicer.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/slicer"
       - run: |
+          set -o pipefail
           export EONMEDIMAGE_EXE="$(command -v eonmedimage)"
           xvfb-run -a "$RUNNER_TEMP/slicer/Slicer" --no-splash --no-main-window --testing --python-script "$PWD/extensions/slicer/test_runtime.py" | tee slicer.log
           grep -q SLICER_ROUNDTRIP_PASS slicer.log

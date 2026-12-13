@@ -1,6 +1,12 @@
 name: MEDIMG EONSim integration smoke
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/solver_smoke.py'
+      - '.github/workflows/solver-smoke.yml'
+      - 'eonmedimage/vascular/tetmesh.py'
+      - 'tests/test_medimg_19_26.py'
 permissions:
   contents: read
 jobs:
@@ -49,3 +55,4 @@ jobs:
             smoke-evidence/solver.log
             smoke-evidence/bundle/case.yaml
             smoke-evidence/bundle/quality.json
+            smoke-evidence/bundle/smoke.csv
