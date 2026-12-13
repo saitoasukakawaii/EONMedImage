@@ -33,7 +33,7 @@ def _model(spec):
 
 def _code_identity():
     root=Path(__file__).parent
-    return {k:digest(root/k) for k in ("patch_training.py","multiscale.py","vascular_loss.py","dataset.py","contracts.py","annotations.py")}
+    return {k:digest(root/k) for k in ("patch_training.py","multiscale.py","vascular_loss.py","dataset.py","contracts.py","annotations.py","volume_cache.py")}
 
 def _validate(policy,model):
     required={"patch_size","patches_per_case","epochs","learning_rate","mean","std","seed","foreground_fraction","loss","amp"}
@@ -109,7 +109,7 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
     import torch
     from .vascular_loss import vascular_loss
     doc=json.loads(Path(configuration).read_text(encoding="utf-8"))
-    if not {"model","policy"}<=set(doc) or set(doc)-{"model","policy","annotation_spec"}: raise ValueError("model and policy required")
+    if not {"model","policy"}<=set(doc) or set(doc)-{"model","policy","annotation_spec","cache_dir"}: raise ValueError("model and policy required")
     model_spec,policy=doc["model"],doc["policy"]
     if not isinstance(model_spec,dict) or "classes" not in model_spec: raise ValueError("explicit model specification required")
     _validate(policy,model_spec)
@@ -125,18 +125,32 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
         coverage=audit_annotation_coverage(manifest,annotation,thin_ids=policy["loss"]["thin_ids"])
         if not coverage["passed"]: raise ValueError("insufficient thin structure annotation coverage")
         annotation_hash=digest(annotation)
-    cases=load_manifest(manifest)
+    cached={}; inventories={}; cache_hash=None
+    cases=load_manifest(manifest,verify="cache_dir" not in doc)
+    if "cache_dir" in doc:
+        from .volume_cache import CachedCase
+        cache_root=Path(doc["cache_dir"]).resolve(strict=True)
+        cache_hash=digest(cache_root/"manifest.json")
+        hashes=set()
+        for c in cases:
+            item=CachedCase(cache_root,manifest,c.id)
+            if item.numeric_sha256 in hashes: raise ValueError("duplicate cached case")
+            hashes.add(item.numeric_sha256)
+            if c.split!="test":
+                cached[c.id]=item; inventories[c.id]=item.label_inventory()
     train=[c for c in cases if c.split=="train"]; val=[c for c in cases if c.split=="validation"]
     if not train or not val or not any(c.split=="test" for c in cases): raise ValueError("train, validation and independent test groups required")
     # Every requested foreground class must be present in training data; no fake thin supervision.
     present=set()
     for c in train:
-        im,ref=c.load(); present|=set(map(int,np.unique(ref.data)))
+        if c.id in cached: present|=inventories[c.id][0]
+        else:
+            im,ref=c.load(); present|=set(map(int,np.unique(ref.data)))
     if not set(range(1,model_spec["classes"]))<=present or not present<=set(range(model_spec["classes"])):
         raise ValueError("training label coverage or vocabulary mismatch")
     root=Path(destination).absolute()
     contract={"schema":"eonmedimage.ai.patch-training.v1","dataset_sha256":digest(manifest),
-        "configuration":doc,"annotation_sha256":annotation_hash,"code":_code_identity(),"device":device,"torch":str(torch.__version__),
+        "configuration":doc,"annotation_sha256":annotation_hash,"cache_sha256":cache_hash,"code":_code_identity(),"device":device,"torch":str(torch.__version__),
         "numpy":np.__version__,"cuda_build":torch.version.cuda,
         "device_name":torch.cuda.get_device_name(device) if device.startswith("cuda:") else "CPU"}
     if root.is_symlink(): raise ValueError("symlink training directory")
@@ -169,9 +183,15 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
             rng=np.random.default_rng(np.random.SeedSequence([policy["seed"],epoch if training else 0,int(training)]))
             indices=rng.permutation(len(split)) if training else range(len(split))
             for idx in indices:
-                image,labels=split[int(idx)].load()
-                if int(labels.data.max())>=model_spec["classes"]: raise ValueError("out-of-range reference label")
-                for x,y in _patches(image,labels,policy,rng,validation=not training):
+                case=split[int(idx)]
+                if case.id in cached:
+                    if max(inventories[case.id][0])>=model_spec["classes"]: raise ValueError("out-of-range cached label")
+                    patches=cached[case.id].patches(policy,rng,validation=not training,inventory=inventories[case.id])
+                else:
+                    image,labels=case.load()
+                    if int(labels.data.max())>=model_spec["classes"]: raise ValueError("out-of-range reference label")
+                    patches=_patches(image,labels,policy,rng,validation=not training)
+                for x,y in patches:
                     x=torch.from_numpy(x).to(device); y=torch.from_numpy(y).to(device)
                     if training: opt.zero_grad(set_to_none=True)
                     with torch.set_grad_enabled(training):
