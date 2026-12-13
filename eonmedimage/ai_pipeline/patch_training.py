@@ -109,7 +109,9 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
     import torch
     from .vascular_loss import vascular_loss
     doc=json.loads(Path(configuration).read_text(encoding="utf-8"))
-    if not {"model","policy"}<=set(doc) or set(doc)-{"model","policy","annotation_spec","cache_dir"}: raise ValueError("model and policy required")
+    if not {"model","policy"}<=set(doc) or set(doc)-{"model","policy","annotation_spec","cache_dir","development_only"}: raise ValueError("model and policy required")
+    development_only=doc.get("development_only",False)
+    if type(development_only)is not bool: raise ValueError("development_only must be boolean")
     model_spec,policy=doc["model"],doc["policy"]
     if not isinstance(model_spec,dict) or "classes" not in model_spec: raise ValueError("explicit model specification required")
     _validate(policy,model_spec)
@@ -139,7 +141,9 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
             if c.split!="test":
                 cached[c.id]=item; inventories[c.id]=item.label_inventory()
     train=[c for c in cases if c.split=="train"]; val=[c for c in cases if c.split=="validation"]
-    if not train or not val or not any(c.split=="test" for c in cases): raise ValueError("train, validation and independent test groups required")
+    has_test=any(c.split=="test" for c in cases)
+    if not train or not val or (has_test if development_only else not has_test):
+        raise ValueError("development-only mode requires train/validation only; default mode also requires test groups")
     # Every requested foreground class must be present in training data; no fake thin supervision.
     present=set()
     for c in train:
