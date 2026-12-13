@@ -9,7 +9,10 @@ inside the native HDF5 writer. No patient data or background service.
 """
 import argparse
 from contextlib import contextmanager
-import fcntl
+try:
+    import fcntl
+except ImportError:  # pure evidence checks remain available on Windows
+    fcntl=None
 import json
 import math
 import os
@@ -80,12 +83,13 @@ def _write(path,obj):
 
 @contextmanager
 def lock(workspace):
+    if fcntl is None:raise RuntimeError('native journal writer requires Linux/POSIX flock')
     workspace.mkdir(parents=True,exist_ok=True)
     if workspace.is_symlink():raise ValueError('unsafe workspace')
     fd=os.open(workspace/'.journal.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     try:
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        yield
+        yield fd
     finally:os.close(fd)
 
 
@@ -176,10 +180,36 @@ def _gen_files(workspace,rel,ranks,time):
     return files
 
 
+def inventory_bounds(payload):
+    """First/last per-domain volume from accepted raw ledger, never inferred
+    from a checkpoint filename or a corrected total."""
+    begin=end=None
+    for row in _rows(payload/'ledger.jsonl'):
+        d=row['domains']
+        if begin is None:begin=[float(d[k]['volume_before_m3']) for k in ('0D','1D','3D')]
+        end=[float(d[k]['volume_after_m3']) for k in ('0D','1D','3D')]
+    if begin is None or not np.isfinite(begin+end).all():raise ValueError('invalid accepted inventories')
+    return begin,end
+
+
+def require_continuity(initial,prior,payload,limit):
+    begin,end=inventory_bounds(payload)
+    if prior is not None and max(abs(x-y) for x,y in zip(prior,begin))>1e-11:
+        raise ValueError('cross-segment domain inventory discontinuity')
+    reference=begin if initial is None else initial
+    # Check every accepted endpoint against the original run inventory,
+    # so a succession of individually small segment drifts cannot accumulate.
+    for row in _rows(payload/'ledger.jsonl'):
+        v=math.fsum(row['domains'][k]['volume_after_m3'] for k in ('0D','1D','3D'))
+        if not math.isfinite(v) or abs(v-math.fsum(reference))>limit:
+            raise ValueError('cumulative inventory drift across segments')
+    return reference,end
+
+
 def chain(workspace,identity,fixture):
     root=workspace/'segments';root.mkdir(exist_ok=True)
     if root.is_symlink():raise ValueError('unsafe segment root')
-    first=0;previous=None;result=[];prior_headers=None
+    first=0;previous=None;result=[];prior_headers=None;initial=None;prior_end=None
     for p in sorted(root.iterdir()):
         m=NAME.fullmatch(p.name)
         if not m or not p.is_dir() or p.is_symlink():raise ValueError('unexpected segment directory')
@@ -192,6 +222,7 @@ def chain(workspace,identity,fixture):
         if files!=r['files'] or _files(workspace/'partition')!=r['partition_files']:
             raise ValueError('segment or partition checksum mismatch')
         meta,headers,_=validate_payload(p,fixture,identity,lo,hi)
+        initial,prior_end=require_continuity(initial,prior_end,p,fixture['max_global_inventory_drift_m3'])
         if meta['native_generation']!=r['native_generation'] or _gen_files(workspace,r['native_generation'],identity['ranks'],meta['time_s'])!=r['generation_files']:
             raise ValueError('accepted native generation checksum mismatch')
         if prior_headers is not None and prior_headers!=headers:raise ValueError('state schema changed between segments')
@@ -204,10 +235,11 @@ def run(root,workspace,exe,ranks,end,mpiexec):
     root=root.resolve();workspace=workspace.absolute();exe=exe.resolve()
     if not exe.is_file() or type(ranks)!=int or not 1<=ranks<=128:raise ValueError('native executable and rank count required')
     f,source=fixture_identity(root)
-    with lock(workspace):
+    with lock(workspace) as lock_fd:
         ident={'schema':SCHEMA,'version':1,'fixture':str(root),'workspace':str(workspace.resolve()),
                'binary_sha256':digest(exe),'ranks':ranks,**source}
         ip=workspace/'identity.json'
+        if ip.is_symlink():raise ValueError('unsafe journal identity')
         if ip.exists():
             if _load(ip)!=ident:raise ValueError('journal fixture/binary/rank identity mismatch')
         else:
@@ -219,9 +251,12 @@ def run(root,workspace,exe,ranks,end,mpiexec):
         previous=str(segments[-1]/'checkpoint.txt') if segments else '-'
         command=[str(mpiexec),'-n',str(ranks),str(exe),str(root),str(payload),str(workspace),str(first),str(end),previous]
         with (stage/'runner.log').open('xb') as log:
-            proc=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=False)
+            proc=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=False,pass_fds=(lock_fd,))
         if proc.returncode!=0:raise RuntimeError(f'native segment failed ({proc.returncode}); evidence retained at {stage}')
         meta,headers,audit=validate_payload(payload,f,ident,first,end)
+        initial=inventory_bounds(segments[0])[0] if segments else None
+        prior_end=inventory_bounds(segments[-1])[1] if segments else None
+        require_continuity(initial,prior_end,payload,f['max_global_inventory_drift_m3'])
         gen=_gen_files(workspace,meta['native_generation'],ranks,meta['time_s'])
         partition=_files(workspace/'partition')
         if segments:
@@ -268,7 +303,7 @@ def assemble(root,workspace,dest):
     f,source=fixture_identity(root.resolve())
     with lock(workspace):
         ident=_load(workspace/'identity.json')
-        if ident['fixture']!=str(root.resolve()) or any(ident[k]!=v for k,v in source.items()):raise ValueError('journal identity mismatch')
+        if ident.get('schema')!=SCHEMA or ident.get('version')!=1 or ident['fixture']!=str(root.resolve()) or ident['workspace']!=str(workspace.resolve()) or any(ident[k]!=v for k,v in source.items()):raise ValueError('journal identity mismatch')
         segments,phase,head=chain(workspace,ident,f)
         if phase!=f['cycles']*f['phases']:raise ValueError('complete accepted prefix required')
         if dest.exists() or dest.is_symlink():raise FileExistsError(dest)

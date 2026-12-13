@@ -56,3 +56,14 @@ def test_payload_rejects_missing_phase_and_wrong_clock(tmp_path):
     assert validate_payload(root,FIX,ID,0,2)[2]['passed']
     p=root/'state_rank0.jsonl';p.write_text('\n'.join(p.read_text().splitlines()[:-1])+'\n')
     with pytest.raises(ValueError,match='incomplete'):validate_payload(root,FIX,ID,0,2)
+
+
+def test_cross_segment_inventory_discontinuity_and_cumulative_drift(tmp_path):
+    from active_cycle_resume import require_continuity
+    root=tmp_path/'payload';make(root,0,2)
+    initial,end=require_continuity(None,None,root,1e-10)
+    assert initial==end
+    with pytest.raises(ValueError,match='discontinuity'):
+        require_continuity(initial,[1.1e-6,1e-6,1e-6],root,1e-10)
+    with pytest.raises(ValueError,match='cumulative'):
+        require_continuity([1.1e-6,1e-6,1e-6],end,root,1e-10)
