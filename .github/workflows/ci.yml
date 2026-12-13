@@ -128,3 +128,4 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=1
           xvfb-run -a "$RUNNER_TEMP/slicer/Slicer" --no-splash --no-main-window --testing --python-script "$PWD/extensions/slicer/test_runtime.py" 2>&1 | tee slicer.log
           grep -q SLICER_ROUNDTRIP_PASS slicer.log
+          grep -q SLICER_AI_REVIEW_PASS slicer.log
