@@ -9,7 +9,7 @@ from pathlib import Path
 from ..exchange.bundle import digest,dump_json
 from .contracts import inventory_digest
 from .graz_study import _contract,_check_preprocessed,TRAINERS,prepare_data,run_trainer,evaluate_study
-from .nnunet_checkpoint import check_final,find_checkpoint
+from .nnunet_checkpoint import check_final
 
 STAGES=("data","baseline","topology","evaluate")
 DEPENDENCIES={"data":[],"baseline":["data"],"topology":["data","baseline"],"evaluate":["data","baseline","topology"]}
@@ -32,7 +32,9 @@ def _check_data(root,c):
     return digest(path)
 
 def _check_trained(root,c,name,data_sha):
-    r=json.loads((root/f"{name}.json").read_text())
+    path=root/f"{name}.json"
+    if path.is_symlink() or not path.is_file():raise ValueError("missing trained model receipt")
+    r=json.loads(path.read_text())
     expected=root/"results"/f"Dataset{c['dataset_id']:03d}_{c['dataset_name']}"/f"{name}__{c['plans_name']}__3d_fullres"
     if r.get("state")!="TRAINED_NOT_HELD_OUT_QUALIFIED" or r["trainer"]!=name or r["data_receipt_sha256"]!=data_sha or r["model_folder"]!=expected.relative_to(root).as_posix() or r["asset_sha256"]!=inventory_digest(expected):
         raise ValueError("trained model receipt differs")
@@ -49,6 +51,17 @@ def _resources(spec):
         if any(type(row[k])is not int or row[k]<1 for k in ("cpus","memory_gib","walltime_minutes")):
             raise ValueError("positive resource budgets required")
     return spec
+
+def _script_text(plan,path,sha,name):
+    r=plan["resources"][name]; hours,minutes=divmod(r["walltime_minutes"],60)
+    cmd=shlex.join([plan["python"],"-m","eonmedimage.ai_pipeline.graz_execution","run",str(path),sha,name])
+    return "\n".join(["#!/bin/bash",f"#SBATCH --job-name=eon-graz-{name}",
+        f"#SBATCH --partition={r['partition']}",f"#SBATCH --cpus-per-task={r['cpus']}",
+        f"#SBATCH --mem={r['memory_gib']}G",f"#SBATCH --time={hours:02d}:{minutes:02d}:00",
+        "#SBATCH --gres=gpu:1","set -euo pipefail","umask 077",
+        f"export OMP_NUM_THREADS={r['cpus']} MKL_NUM_THREADS={r['cpus']}",
+        "export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8",
+        "exec "+cmd,""])
 
 def create_stage_plan(study,destination,resources,*,resume=None):
     """Generate four immutable job scripts; operator chooses actual sbatch IDs.
@@ -74,16 +87,7 @@ def create_stage_plan(study,destination,resources,*,resume=None):
         sha=digest(stage/"plan.json")
         scripts={}
         for name in STAGES:
-            r=resources[name]; hours,minutes=divmod(r["walltime_minutes"],60)
-            cmd=shlex.join([c["python"],"-m","eonmedimage.ai_pipeline.graz_execution","run",str(dest/"plan.json"),sha,name])
-            text="\n".join(["#!/bin/bash",f"#SBATCH --job-name=eon-graz-{name}",
-                f"#SBATCH --partition={r['partition']}",f"#SBATCH --cpus-per-task={r['cpus']}",
-                f"#SBATCH --mem={r['memory_gib']}G",f"#SBATCH --time={hours:02d}:{minutes:02d}:00",
-                "#SBATCH --gres=gpu:1","set -euo pipefail","umask 077",
-                f"export OMP_NUM_THREADS={r['cpus']} MKL_NUM_THREADS={r['cpus']}",
-                "export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8",
-                "exec "+cmd,""])
-            (stage/f"{name}.sh").write_text(text,encoding="utf-8")
+            (stage/f"{name}.sh").write_bytes(_script_text(plan,dest/"plan.json",sha,name).encode("utf-8"))
             scripts[name]=digest(stage/f"{name}.sh")
         dump_json(stage/"scripts.json",scripts)
         if dest.exists() or dest.is_symlink():raise FileExistsError(dest)
@@ -101,9 +105,14 @@ def _plan(path,expected_sha256):
     root,c=_contract(p["study"],probe=False)
     if p["study_sha256"]!=digest(root/"contract.json") or p["python"]!=c["python"] or p["python_sha256"]!=digest(p["python"]):
         raise ValueError("study or interpreter changed")
-    scripts=json.loads((path.parent/"scripts.json").read_text())
-    if set(scripts)!=set(STAGES) or any((path.parent/f"{k}.sh").is_symlink() or digest(path.parent/f"{k}.sh")!=sha for k,sha in scripts.items()):
-        raise ValueError("job script identity differs")
+    ledger=path.parent/"scripts.json"
+    if ledger.is_symlink():raise ValueError("unsafe job script ledger")
+    scripts=json.loads(ledger.read_text())
+    if set(scripts)!=set(STAGES):raise ValueError("job script ledger differs")
+    for name in STAGES:
+        script=path.parent/f"{name}.sh"
+        if script.is_symlink() or digest(script)!=scripts[name] or script.read_bytes()!=_script_text(p,path,expected_sha256,name).encode("utf-8"):
+            raise ValueError("job script identity differs")
     return p,root,c
 
 def stage_status(plan,expected_sha256):
