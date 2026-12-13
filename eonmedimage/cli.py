@@ -39,6 +39,7 @@ def main(argv=None):
     a=sub.add_parser('reference-evaluate'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-import'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-plane'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('pcmri-unwrap'); a.add_argument('spec'); a.add_argument('output')
     args=p.parse_args(argv)
     try:
         c=args.command
@@ -109,6 +110,18 @@ def main(argv=None):
             with open(args.output,'x',encoding='utf-8') as f:
                 json.dump(evaluate(args.spec),f,indent=2,allow_nan=False)
             return 0
+        if c=='pcmri-unwrap':
+            import numpy as np
+            from .hemodynamics.unwrap import corrected_pcmri
+            from .hemodynamics.flow import write_waveform
+            spec=_json(args.spec); base=Path(args.spec).resolve().parent
+            anchors={tuple(x['index']):x['phase_rad'] for x in spec['anchors']}
+            if len(anchors)!=len(spec['anchors']): raise ValueError('duplicate phase anchor')
+            _,q,bg=corrected_pcmri(np.load(base/spec['phase_npy'],allow_pickle=False),
+                np.load(base/spec['mask_npy'],allow_pickle=False),np.load(base/spec['stationary_npy'],allow_pickle=False),
+                anchors,spec['venc_m_s'],spec['spacing_mm'])
+            write_waveform(spec['times_s'],q,args.output)
+            print(json.dumps({'background_phase_rad':bg.tolist()})); return 0
         if c=='flow-import':
             from .hemodynamics.flow import flow_from_components,write_flow
             spec=_json(args.spec); base=Path(args.spec).resolve().parent
