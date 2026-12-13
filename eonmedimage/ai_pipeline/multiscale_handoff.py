@@ -10,8 +10,10 @@ from ..vascular.paths import image_paths
 from .anatomy import _load_reviewed,aorta_candidate,prepare_reviewed_cfd
 
 def prepare_multiscale(evidence,mapping,geometry,destination,*,source_lps,targets,outlet_tags,
-                       density_kg_m3,viscosity_pa_s,wall_default,native_0d=None,connections=()):
+                       density_kg_m3,viscosity_pa_s,wall_default,tree_reviewed,native_0d=None,connections=()):
     """Explicit tree semantics. Never collapse dissection loops into a tree."""
+    if tree_reviewed is not True or not isinstance(mapping,dict) or any(k in {"true_lumen","false_lumen","flap","wall","thrombus"} or k.startswith("tear:") for k in mapping):
+        raise ValueError("explicit reviewed non-dissection tree required")
     if not isinstance(targets,list) or not targets or len(targets)!=len(outlet_tags):
         raise ValueError("explicit matched outlet targets and tags required")
     if len(set(outlet_tags))!=len(outlet_tags): raise ValueError("duplicate outlet tags")
@@ -59,6 +61,8 @@ def check_multiscale(evidence,root):
     check_handoff(evidence,root/"cfd")
     check_bundle(root/"cfd"/"case")
     network=json.loads((root/"network.si.json").read_text())
+    ports=json.loads((root/"cfd"/"case"/"anatomy.json").read_text())["ports"]
+    if {p["tag"] for p in ports}!={1,*r["outlet_tags"]}: raise ValueError("3D port tags differ")
     if network.get("schema")!="eonmedimage.cardio-network" or {b["outlet_tag"] for b in network["branches"] if b["outlet_tag"] is not None}!=set(r["outlet_tags"]):
         raise ValueError("network outlet tags differ")
     return r

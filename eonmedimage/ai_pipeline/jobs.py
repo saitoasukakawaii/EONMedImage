@@ -2,6 +2,7 @@
 import json
 import re
 import shlex
+import sys
 from pathlib import Path
 from ..exchange.bundle import digest,dump_json
 
@@ -34,7 +35,7 @@ def create_training_job(destination,*,python,manifest,configuration,run_dir,
     lines=["#!/bin/bash","#SBATCH --job-name=eon-ai","#SBATCH --partition="+partition,
         f"#SBATCH --cpus-per-task={cpus}",f"#SBATCH --mem={memory_gib}G",f"#SBATCH --time={hours:02d}:{minutes:02d}:00"]
     if gpus: lines.append("#SBATCH --gres=gpu:1")
-    lines+=["set -euo pipefail",f"export OMP_NUM_THREADS={cpus}","export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1", "umask 077","exec "+command]
+    lines+=["set -euo pipefail",f"export OMP_NUM_THREADS={cpus}","export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8", "umask 077","exec "+command]
     (root/"submit.sh").write_text("\n".join(lines)+"\n",encoding="utf-8")
     return root
 
@@ -47,6 +48,7 @@ def execute_training_job(job,expected_sha256):
         raise ValueError("unsupported job")
     for k in ("python","manifest","configuration"):
         if digest(r[k])!=r[k+"_sha256"]: raise ValueError("job input identity mismatch")
+    if digest(sys.executable)!=r["python_sha256"]: raise ValueError("running interpreter differs from declared job")
     if r["kind"]=="patches":
         from .patch_training import train_patches
         return train_patches(r["manifest"],r["configuration"],r["run_dir"],device=r["device"],
@@ -57,3 +59,47 @@ def execute_training_job(job,expected_sha256):
     if config.get("device",requested)!=requested: raise ValueError("nnU-Net device conflicts with job resources")
     config["device"]=requested
     return train_nnunet(r["manifest"],r["run_dir"],**config)
+
+
+def create_ablation_jobs(destination,*,manifest,python,common_config,variants,resources):
+    """Freeze variants, hold data/split, epochs and sampling fixed.
+
+    For nnU-Net variants specify only the trainer name. For local patch
+    variants specify model and loss; the common policy holds other controls.
+    """
+    import copy
+    from .dataset import load_manifest
+    if not isinstance(variants,dict) or len(variants)<2 or "baseline" not in variants:
+        raise ValueError("baseline and at least one named variant required")
+    if any(not isinstance(n,str) or not re.fullmatch("[A-Za-z][A-Za-z0-9_-]{0,48}",n) for n in variants):
+        raise ValueError("invalid variant name")
+    common=json.loads(Path(common_config).read_text())
+    cases=load_manifest(manifest,verify=False)
+    if not all(any(c.split==s for c in cases) for s in ("train","validation","test")):
+        raise ValueError("all three splits required")
+    kind=resources.get("kind","patches")
+    configs={}
+    for name,v in variants.items():
+        config=copy.deepcopy(common)
+        if kind=="nnunet":
+            if set(v)!={"trainer"} or v["trainer"] not in ("nnUNetTrainer","nnUNetTrainerEONTopology"):
+                raise ValueError("only Trainer may vary in nnU-Net comparison")
+            config["trainer"]=v["trainer"]
+        else:
+            if set(v)!={"model","loss"} or v["model"].get("classes")!=common["model"]["classes"]:
+                raise ValueError("only architecture/loss may vary; class vocabulary fixed")
+            config["model"]=v["model"]; config["policy"]["loss"]=v["loss"]
+        configs[name]=config
+    root=Path(destination).absolute()
+    if root.exists() or root.is_symlink(): raise FileExistsError(root)
+    root.mkdir(parents=True)
+    rows={}
+    for name,cfg in configs.items():
+        p=root/f"{name}.json"; dump_json(p,cfg)
+        job=create_training_job(root/f"{name}-job",python=python,manifest=manifest,
+                                configuration=p,run_dir=root/f"{name}-run",**resources)
+        rows[name]={"config_sha256":digest(p),"job_sha256":digest(job/"job.json")}
+    dump_json(root/"study.json",{"schema":"eonmedimage.ai.ablation-plan.v1","dataset_sha256":digest(manifest),
+        "common_config_sha256":digest(common_config),"variants":rows,
+        "scope":"local predeclared jobs; not trained or submitted"})
+    return root

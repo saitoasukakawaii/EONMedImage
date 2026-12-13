@@ -21,7 +21,7 @@ def compare_studies(manifest,baseline,variants,*,bootstrap_samples=2000,seed=0):
     roots={"baseline":Path(baseline)}
     if "baseline" in variants: raise ValueError("reserved variant name")
     roots.update({k:Path(v) for k,v in variants.items()})
-    models={}; configurations={}; policies={}; reports={}; failures=[]
+    models={}; configurations={}; policies={}; reports={}; failures=[]; gate_failures=[]
     for name,root in roots.items():
         for c in cases:
             try:
@@ -36,6 +36,7 @@ def compare_studies(manifest,baseline,variants,*,bootstrap_samples=2000,seed=0):
                     raise ValueError("mixed model/runtime/policy within variant")
                 models[name]=run["model"]; configurations[name]=ident; policies[name]=report["policy"]
                 reports[name,c.id]=report
+                if not report["passed"]: gate_failures.append({"variant":name,"case":c.id,"issues":report["issues"]})
             except Exception as exc:
                 failures.append({"variant":name,"case":c.id,"error_type":type(exc).__name__})
     if failures: return {"passed":False,"failures":failures,"comparisons":[],"scope":"incomplete paired study"}
@@ -45,7 +46,7 @@ def compare_studies(manifest,baseline,variants,*,bootstrap_samples=2000,seed=0):
     rng=np.random.default_rng(seed); comparisons=[]
     for name in variants:
         for k in map(str,labels):
-            groups={}; missing=[]
+            groups={}
             for c in cases:
                 a=reports["baseline",c.id]["metrics"][k].get("dice")
                 b=reports[name,c.id]["metrics"][k].get("dice")
@@ -67,6 +68,6 @@ def compare_studies(manifest,baseline,variants,*,bootstrap_samples=2000,seed=0):
             comparisons.append({"variant":name,"label":k,"groups":len(groups),"baseline_mean":float(paired[:,0].mean()),
                 "variant_mean":float(paired[:,1].mean()),"delta_dice":float(diff.mean()),
                 "bootstrap_ci95":np.percentile(samples,[2.5,97.5]).tolist(),"status":"SCORED"})
-    return {"passed":all(r["status"]=="SCORED" for r in comparisons),"comparisons":comparisons,
-            "models":models,"dataset_sha256":digest(manifest),"failures":[],
+    return {"passed":not gate_failures and all(r["status"]=="SCORED" for r in comparisons),"comparisons":comparisons,
+            "models":models,"dataset_sha256":digest(manifest),"failures":[],"case_gate_failures":gate_failures,
             "scope":"paired group-bootstrap descriptive ablation; not proof of clinical superiority"}

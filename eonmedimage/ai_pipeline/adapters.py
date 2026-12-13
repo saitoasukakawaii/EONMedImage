@@ -15,14 +15,18 @@ def _trusted_dir(path, expected):
         raise ValueError("model asset inventory SHA256 mismatch")
     return p
 
-def monai(volume,spec,*,device,model_path,roi_size,mean,std,overlap=.25):
+def monai(volume,spec,*,device,model_path,roi_size,mean,std,overlap=.25,streaming_classes=None,max_host_bytes=4_000_000_000):
     """TorchScript file is user-provisioned and trusted, not fetched."""
     import torch
     path = Path(model_path)
     if path.is_symlink() or not path.is_file() or digest(path) != spec.asset_sha256:
         raise ValueError("TorchScript SHA256 mismatch")
     model = torch.jit.load(str(path),map_location=device)
-    result = monai_infer(volume,model,tuple(roi_size),mean=mean,std=std,device=device,overlap=overlap)
+    if streaming_classes is None:
+        result = monai_infer(volume,model,tuple(roi_size),mean=mean,std=std,device=device,overlap=overlap)
+    else:
+        from .streaming import streaming_infer
+        result=streaming_infer(volume,model,classes=streaming_classes,roi_size=tuple(roi_size),mean=mean,std=std,device=device,overlap=overlap,max_host_bytes=max_host_bytes)
     if digest(path) != spec.asset_sha256:
         raise ValueError("model changed during inference")
     return result

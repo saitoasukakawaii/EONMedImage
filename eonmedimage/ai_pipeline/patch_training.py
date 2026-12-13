@@ -33,7 +33,7 @@ def _model(spec):
 
 def _code_identity():
     root=Path(__file__).parent
-    return {k:digest(root/k) for k in ("patch_training.py","multiscale.py","vascular_loss.py","dataset.py","contracts.py")}
+    return {k:digest(root/k) for k in ("patch_training.py","multiscale.py","vascular_loss.py","dataset.py","contracts.py","annotations.py")}
 
 def _validate(policy,model):
     required={"patch_size","patches_per_case","epochs","learning_rate","mean","std","seed","foreground_fraction","loss","amp"}
@@ -56,6 +56,7 @@ def _validate(policy,model):
         if k in loss and (not isinstance(loss[k],list) or len(set(loss[k]))!=len(loss[k]) or any(type(i)is not int or not 0<i<model["classes"] for i in loss[k])):
             raise ValueError("loss IDs must be explicit valid foreground classes")
     if loss["kind"]=="vascular":
+        if model["classes"]==2 and "vessel_ids" not in loss: raise ValueError("binary vascular loss requires explicit vessel_ids")
         for k,default in (("dice_weight",1.),("topology_weight",.3),("thin_weight",2.)):
             v=loss.get(k,default)
             if not np.isfinite(v) or v<0: raise ValueError("invalid loss weights")
@@ -108,7 +109,7 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
     import torch
     from .vascular_loss import vascular_loss
     doc=json.loads(Path(configuration).read_text(encoding="utf-8"))
-    if set(doc)!={"model","policy"}: raise ValueError("model and policy required")
+    if not {"model","policy"}<=set(doc) or set(doc)-{"model","policy","annotation_spec"}: raise ValueError("model and policy required")
     model_spec,policy=doc["model"],doc["policy"]
     if not isinstance(model_spec,dict) or "classes" not in model_spec: raise ValueError("explicit model specification required")
     _validate(policy,model_spec)
@@ -116,6 +117,14 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
     if policy["amp"] and not device.startswith("cuda:"): raise ValueError("AMP policy requires CUDA; no fallback")
     if max_epochs_this_run is not None and (type(max_epochs_this_run)is not int or max_epochs_this_run<1):
         raise ValueError("positive bounded epoch count required")
+    annotation_hash=None
+    if policy["loss"].get("thin_ids"):
+        from .annotations import audit_annotation_coverage
+        if "annotation_spec" not in doc: raise ValueError("thin supervision requires exhaustive reviewed annotations")
+        annotation=Path(doc["annotation_spec"]).resolve(strict=True)
+        coverage=audit_annotation_coverage(manifest,annotation,thin_ids=policy["loss"]["thin_ids"])
+        if not coverage["passed"]: raise ValueError("insufficient thin structure annotation coverage")
+        annotation_hash=digest(annotation)
     cases=load_manifest(manifest)
     train=[c for c in cases if c.split=="train"]; val=[c for c in cases if c.split=="validation"]
     if not train or not val or not any(c.split=="test" for c in cases): raise ValueError("train, validation and independent test groups required")
@@ -127,7 +136,7 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
         raise ValueError("training label coverage or vocabulary mismatch")
     root=Path(destination).absolute()
     contract={"schema":"eonmedimage.ai.patch-training.v1","dataset_sha256":digest(manifest),
-        "configuration":doc,"code":_code_identity(),"device":device,"torch":str(torch.__version__),
+        "configuration":doc,"annotation_sha256":annotation_hash,"code":_code_identity(),"device":device,"torch":str(torch.__version__),
         "numpy":np.__version__,"cuda_build":torch.version.cuda,
         "device_name":torch.cuda.get_device_name(device) if device.startswith("cuda:") else "CPU"}
     if root.is_symlink(): raise ValueError("symlink training directory")
@@ -147,7 +156,7 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
         torch.manual_seed(policy["seed"])
         model=_model(model_spec).to(device)
         opt=torch.optim.AdamW(model.parameters(),lr=policy["learning_rate"])
-        scaler=torch.amp.GradScaler("cuda",enabled=policy["amp"])
+        scaler=torch.amp.GradScaler("cuda",enabled=policy["amp"]) if hasattr(torch.amp,"GradScaler") else torch.cuda.amp.GradScaler(enabled=policy["amp"])
         epochs,history,saved=_read_epochs(root,contract_hash,torch)
         best=float("inf"); best_state=None
         if saved:
@@ -229,6 +238,10 @@ def export_patch_model(training_dir,destination):
     dst=Path(destination).absolute()
     if dst.exists() or dst.is_symlink(): raise FileExistsError(dst)
     dst.parent.mkdir(parents=True,exist_ok=True)
-    with dst.open("xb") as stream: torch.jit.save(traced,stream)
+    with tempfile.TemporaryDirectory(prefix=".eon-model-",dir=dst.parent) as d:
+        tmp=Path(d)/"model.pt"
+        with tmp.open("xb") as stream: torch.jit.save(traced,stream)
+        if dst.exists() or dst.is_symlink(): raise FileExistsError(dst)
+        os.rename(tmp,dst)
     return {"model_sha256":digest(dst),"training_contract_sha256":digest(root/"contract.json"),
             "best_validation_loss":state["best_validation_loss"],"scope":"local model, not held-out qualified"}
