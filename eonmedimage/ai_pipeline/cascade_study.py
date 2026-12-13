@@ -25,7 +25,7 @@ def _policy(spec):
     if not isinstance(spec,dict) or set(spec)!={"coarse","fine","roi","min_development_coverage","min_test_dice","max_host_bytes"}:
         raise ValueError("explicit two training configurations, ROI and frozen gates required")
     r=spec["roi"]
-    if set(r)!={"coarse_spacing_mm","fine_spacing_mm","margin_mm","max_voxels"}:
+    if not {"coarse_spacing_mm","fine_spacing_mm","margin_mm","max_voxels"}<=set(r) or set(r)-{"coarse_spacing_mm","fine_spacing_mm","margin_mm","max_voxels","max_roi_fraction"}:
         raise ValueError("explicit shared ROI geometry policy required")
     if not np.isfinite([spec["min_development_coverage"],spec["min_test_dice"]]).all() or not 0<spec["min_development_coverage"]<=1 or not 0<=spec["min_test_dice"]<=1:
         raise ValueError("invalid frozen coverage/Dice thresholds")
@@ -53,6 +53,9 @@ def _publish_dev(destination,cases,source_hash,stage,producer,identity,*,reuse):
     root=Path(destination)
     expected=_dev_ids(cases)
     if not expected or {s for _,s in expected.values()}!={"train","validation"}: raise ValueError("development groups required")
+    for c in cases:
+        if c.split!="test" and (digest(c.image)!=c.image_sha256 or digest(c.reference)!=c.reference_sha256):
+            raise ValueError("development source bytes changed")
     if root.exists():
         if not reuse or root.is_symlink(): raise FileExistsError(root)
         receipt=json.loads((root/"receipt.json").read_text())
@@ -102,18 +105,18 @@ def prepare_fine(manifest,destination,roi,coarse_predict,*,coarse_asset_sha256,m
         low=coarse_image(image,roi["coarse_spacing_mm"],roi["max_voxels"])
         pred=coarse_predict(low) # no reference passed to predictor
         lo,hi,high,fine=predicted_roi(image,low,pred,roi_labels=[1],margin_mm=roi["margin_mm"],
-                   max_voxels=roi["max_voxels"],fine_spacing_mm=roi["fine_spacing_mm"])
+                   max_voxels=roi["max_voxels"],fine_spacing_mm=roi["fine_spacing_mm"],max_roi_fraction=roi.get("max_roi_fraction",1.))
         original=crop(ref,lo,hi); coverage={}
         for k in (1,2):
             total=int(np.count_nonzero(ref.data==k))
             kept=int(np.count_nonzero(original.data==k))
             coverage[str(k)]=kept/total if total else 0.
         # Do not expand ROI using the reference, even after a failed gate.
-        if min(coverage.values())<min_coverage: raise ValueError("predicted development ROI fails coverage gate")
+        if min(coverage.values())<min_coverage: raise ValueError("predicted development ROI fails coverage gate: "+json.dumps(coverage,sort_keys=True))
         label=resample_to(original,fine.spatial,fine.shape,order=0,max_voxels=roi["max_voxels"])
         if not {1,2}<=set(map(int,np.unique(label.data))): raise ValueError("fine grid lost a required reference class")
         return fine,label,{"roi_start":lo.tolist(),"roi_stop":hi.tolist(),"coverage":coverage,
-                            "coarse_prediction_sha256":fingerprint(pred)}
+                            "coarse_prediction_sha256":fingerprint(pred),"roi_fraction":float(np.prod(hi-lo)/np.prod(image.shape))}
     ident={"roi":roi,"coarse_asset_sha256":coarse_asset_sha256,"min_coverage":min_coverage}
     return _publish_dev(destination,cases,digest(manifest),"FINE",producer,ident,reuse=reuse)
 

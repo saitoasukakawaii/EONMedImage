@@ -17,7 +17,7 @@ from .dataset import load_manifest
 def _model(spec):
     import torch
     from .multiscale import VascularMultiScaleNet
-    if set(spec)-{"kind","classes","channels","dilations","thin_head"}:
+    if set(spec)-{"kind","classes","channels","dilations","thin_head","depth"}:
         raise ValueError("unknown architecture fields")
     kind=spec["kind"]; classes=spec["classes"]; channels=spec.get("channels",16)
     if type(classes)is not int or classes<2 or type(channels)is not int or channels<4:
@@ -26,19 +26,26 @@ def _model(spec):
         if set(spec)-{"kind","classes","channels"}: raise ValueError("baseline model fields")
         return torch.nn.Sequential(torch.nn.Conv3d(1,channels,3,padding=1),torch.nn.GroupNorm(1,channels),
                                    torch.nn.GELU(),torch.nn.Conv3d(channels,classes,1))
+    if kind=="unet":
+        if set(spec)-{"kind","classes","channels","depth"}: raise ValueError("unknown U-Net fields")
+        from .unet import PatchUNet3D
+        return PatchUNet3D(classes,channels=channels,depth=spec.get("depth",2))
     if kind=="multiscale":
+        if "depth" in spec: raise ValueError("depth is only supported for U-Net")
         return VascularMultiScaleNet(classes,channels=channels,dilations=tuple(spec.get("dilations",(1,2,4))),
                                      thin_head=spec.get("thin_head",False))
     raise ValueError("unsupported architecture")
 
 def _code_identity():
     root=Path(__file__).parent
-    return {k:digest(root/k) for k in ("patch_training.py","multiscale.py","vascular_loss.py","dataset.py","contracts.py","annotations.py","volume_cache.py")}
+    return {k:digest(root/k) for k in ("patch_training.py","multiscale.py","vascular_loss.py","dataset.py","contracts.py","annotations.py","volume_cache.py","unet.py")}
 
 def _validate(policy,model):
     required={"patch_size","patches_per_case","epochs","learning_rate","mean","std","seed","foreground_fraction","loss","amp"}
-    if not isinstance(policy,dict) or set(policy)!=required:
+    if not isinstance(policy,dict) or not required<=set(policy) or set(policy)-required-{"foreground_sampling"}:
         raise ValueError("explicit complete patch training policy required")
+    if policy.get("foreground_sampling","voxel") not in ("voxel","class"):
+        raise ValueError("foreground_sampling must be voxel or class")
     patch=policy["patch_size"]
     if not isinstance(patch,list) or len(patch)!=3 or any(type(n)is not int or n<2 for n in patch) or np.prod(patch,dtype=np.int64)>16_000_000:
         raise ValueError("invalid patch size or exceeds patch budget")
@@ -70,10 +77,18 @@ def _patches(image,labels,policy,rng,*,validation):
     if policy["loss"]["kind"]=="vascular" and policy["loss"].get("topology_weight",.3)>0:
         spacing=image.spatial.spacing
         if max(spacing)/min(spacing)>1.2: raise ValueError("topology loss requires near-isotropic training patches")
-    foreground=np.flatnonzero(labels.data) if not validation and policy["foreground_fraction"]>0 else None
+    foreground=None; classes=None
+    if not validation and policy["foreground_fraction"]>0:
+        if policy.get("foreground_sampling","voxel")=="class":
+            classes=[int(k) for k in np.unique(labels.data) if k>0]
+        else: foreground=np.flatnonzero(labels.data)
     for _ in range(policy["patches_per_case"]):
-        if foreground is not None and len(foreground) and rng.random()<policy["foreground_fraction"]:
-            center=np.array(np.unravel_index(int(rng.choice(foreground)),image.shape))
+        available=(classes is not None and len(classes)>0) or (foreground is not None and len(foreground)>0)
+        if available and rng.random()<policy["foreground_fraction"]:
+            if classes is not None:
+                selected=int(rng.choice(classes)); candidates=np.flatnonzero(labels.data==selected)
+            else: candidates=foreground
+            center=np.array(np.unravel_index(int(rng.choice(candidates)),image.shape))
             start=np.clip(center-size//2,0,shape-size)
         else:
             start=np.array([rng.integers(0,n-m+1) for n,m in zip(shape,size)])
@@ -130,6 +145,8 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
     cached={}; inventories={}; cache_hash=None
     cases=load_manifest(manifest,verify="cache_dir" not in doc)
     if "cache_dir" in doc:
+        if policy.get("foreground_sampling","voxel")!="voxel":
+            raise ValueError("class-balanced sampling is not yet supported by the mmap trainer; use uncached development data")
         from .volume_cache import CachedCase
         cache_root=Path(doc["cache_dir"]).resolve(strict=True)
         cache_hash=digest(cache_root/"manifest.json")

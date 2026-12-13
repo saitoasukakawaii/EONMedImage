@@ -50,7 +50,7 @@ def split_development(manifest,groups):
 
 def _identity():
     return {p.name:digest(p) for p in [Path(__file__),Path(__file__).with_name("semisupervised.py"),
-                                       Path(__file__).with_name("patch_training.py"),Path(__file__).with_name("multiscale.py")]}
+                                       Path(__file__).with_name("patch_training.py"),Path(__file__).with_name("multiscale.py"),Path(__file__).with_name("unet.py")]}
 
 def _patch(image,ref,size,rng,*,foreground):
     shape=np.asarray(image.shape); size=np.asarray(size)
