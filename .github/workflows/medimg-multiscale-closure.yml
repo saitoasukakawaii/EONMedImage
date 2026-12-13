@@ -1,0 +1,54 @@
+name: MEDIMG 51-60 native coupled exchange
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/**'
+      - 'scripts/native_coupled/**'
+      - 'scripts/native_coupled_fixture.py'
+      - 'tests/test_medimg_multiscale_closure.py'
+      - '.github/workflows/medimg-multiscale-closure.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exchange-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_medimg_multiscale_closure.py
+  native-0d1d:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio1D
+          ref: bf0c7bb99e3207eb3f0b4db32e06dcc5afbf2c50
+          path: upstream-cardio1d
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio0D
+          ref: b5fc9a5e2ee1ae8a38023232bad7e9e1f4e82877
+          path: upstream-cardio0d
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y gfortran pkg-config libeigen3-dev libyaml-cpp-dev libfftw3-dev libjsoncpp-dev
+      - run: python -m pip install .
+      - run: python scripts/native_coupled_fixture.py setup coupled-evidence
+      - run: cmake -S scripts/native_coupled -B build-coupled -DCMAKE_BUILD_TYPE=Release -DEONCARDIO1D_SOURCE="$PWD/upstream-cardio1d" -DEONCARDIO0D_SOURCE="$PWD/upstream-cardio0d"
+      - run: cmake --build build-coupled --target medimg-native-coupled --parallel 2
+      - run: build-coupled/medimg-native-coupled coupled-evidence/case coupled-evidence/history.csv
+      - run: python scripts/native_coupled_fixture.py audit coupled-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-coupled-evidence
+          path: coupled-evidence/

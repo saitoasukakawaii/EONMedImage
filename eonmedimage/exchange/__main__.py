@@ -19,10 +19,39 @@ def main(argv=None):
     a=s.add_parser('crosswalk'); a.add_argument('native'); a.add_argument('mesh'); a.add_argument('spec'); a.add_argument('output')
     a=s.add_parser('registered-flow'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
     a=s.add_parser('registered-boundary'); a.add_argument('mesh'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
+    a=s.add_parser('coupled-prepare'); a.add_argument('native'); a.add_argument('spec'); a.add_argument('output')
+    a=s.add_parser('coupled-check'); a.add_argument('directory')
+    a=s.add_parser('audit-windows'); a.add_argument('history'); a.add_argument('spec'); a.add_argument('output')
+    a=s.add_parser('network-sensitivity'); a.add_argument('network'); a.add_argument('spec'); a.add_argument('output')
+    a=s.add_parser('dissection-graph'); a.add_argument('directory'); a.add_argument('spec'); a.add_argument('output')
+    a=s.add_parser('native-profile'); a.add_argument('mesh'); a.add_argument('mapped'); a.add_argument('spec'); a.add_argument('output')
     args=p.parse_args(argv)
     try:
         if args.cmd=='native1d-check': print(json.dumps(verify_native(args.directory),indent=2)); return 0
+        if args.cmd=='coupled-check':
+            from .coupled_case import verify_coupled
+            print(json.dumps(verify_coupled(args.directory),indent=2)); return 0
         spec=json.loads(Path(args.spec).read_text(encoding='utf-8'))
+        if args.cmd=='coupled-prepare':
+            from .coupled_case import prepare_coupled
+            prepare_coupled(args.native,spec,args.output); return 0
+        if args.cmd in ('audit-windows','network-sensitivity','dissection-graph','native-profile'):
+            if args.cmd=='audit-windows':
+                from .window_audit import audit_windows,read_native_csv
+                result=audit_windows(read_native_csv(args.history),**spec)
+            elif args.cmd=='network-sensitivity':
+                from .scenario_sensitivity import evaluate_scenarios
+                from .native_cardio1d import read_network_bundle
+                result=evaluate_scenarios(read_network_bundle(args.network),**spec)
+            elif args.cmd=='dissection-graph':
+                from .dissection_graph import dissection_graph
+                from .dissection import load_dissection
+                result=dissection_graph(load_dissection(args.directory),**spec)
+            else:
+                from .profile_projection import prepare_profile
+                result=prepare_profile(args.mesh,args.mapped,spec)
+            with open(args.output,'x',encoding='utf-8') as f: json.dump(result,f,indent=2,allow_nan=False)
+            return 0 if result.get('passed',True) else 2
         if args.cmd=='native1d-export': export_native(args.network,spec,args.output); return 0
         if args.cmd=='crosswalk':
             out=crosswalk(args.native,args.mesh,spec)

@@ -76,13 +76,16 @@ def _validated_network(network):
 
 def native_config(network,*,reviewed,reference_pressure_pa,external_pressure_pa,
                   period_s,max_dx_m,poisson_ratio=.5,cfl=.5,max_relative_volume_error=.02,
-                  max_relative_resistance_error=.03,pressure_reference):
+                  max_relative_resistance_error=.03,pressure_reference,
+                  allow_variable_wall=False,max_relative_thickness_error=.03):
     """Resample onto the native uniform face grid; reject unrepresentable walls.
 
     Constant h0 or exact constant h/r are the native thickness laws supported
     here. Arbitrary varying image thickness must not silently become a mean.
     Node IDs are contiguous topology IDs, not EONMesh physical tags.
     """
+    if type(allow_variable_wall)!=bool or not np.isfinite(max_relative_thickness_error) or not 0<max_relative_thickness_error<=.1:
+        raise ValueError('explicit bounded wall resampling policy required')
     if reviewed is not True or pressure_reference!='common_static_pressure_datum':
         raise ValueError('explicit reviewed pressure datum and assumptions required')
     vals=(reference_pressure_pa,external_pressure_pa,poisson_ratio,cfl,max_relative_volume_error,max_relative_resistance_error)
@@ -102,10 +105,17 @@ def native_config(network,*,reviewed,reference_pressure_pa,external_pressure_pa,
             law={'h0':float(h[0])}; wall_mode='constant_h0'
         elif np.allclose(h/r,h[0]/r[0],rtol=1e-9,atol=1e-12):
             law={'hR':float(h[0]/r[0])}; wall_mode='constant_h_over_r'
-        else: raise ValueError('native h0/hR cannot represent arbitrary variable wall thickness: '+b['id'])
+        elif allow_variable_wall:
+            law={}; wall_mode='piecewise_linear_hLists'
+        else: raise ValueError('native h0/hR cannot represent arbitrary variable wall thickness without explicit hLists opt-in: '+b['id'])
         M=max(2,math.ceil(float(x[-1])/dx))
         if M>100000: raise ValueError('native cell budget exceeded')
         xi=np.linspace(0,float(x[-1]),M+1); ri=np.interp(xi,x,r); rm=(ri[:-1]+ri[1:])/2; ds=np.diff(xi)
+        hi=np.interp(xi,x,h)
+        if wall_mode=='piecewise_linear_hLists': law={'hLists':hi.tolist()}
+        original_h=np.interp(x,xi,hi)
+        h_error=float(np.max(abs(original_h/h-1)))
+        if h_error>max_relative_thickness_error: raise ValueError('wall resampling error exceeds gate; refine max_dx_m: '+b['id'])
         # Exact integral of piecewise-linear radius squared and inverse fourth power.
         seg=np.diff(x); a,beta=r[:-1],r[1:]
         V=float(np.sum(np.pi*seg*(a*a+a*beta+beta*beta)/3))
@@ -134,7 +144,7 @@ def native_config(network,*,reviewed,reference_pressure_pa,external_pressure_pa,
         entries.append(v)
         diagnostics.append({'branch_id':b['id'],'cells':M,'wall_law':wall_mode,'wall_source':b['wall_source'],
               'reference_polyline_volume_m3':V,'native_cell_volume_m3':nativeV,
-              'relative_volume_error':errV,'relative_resistance_error':errR})
+              'relative_volume_error':errV,'relative_resistance_error':errR,'max_relative_thickness_error':h_error})
     cfg={'blood':{'rho':rho,'mu':mu,'sigma':float(poisson_ratio)},
          'solver':{'Period':period,'Ccfl':float(cfl),'couplingParallel':False},'network':entries}
     report={'schema':'eonmedimage.cardio1d-external','version':1,'native_reference_commit':NATIVE_REVISION,
