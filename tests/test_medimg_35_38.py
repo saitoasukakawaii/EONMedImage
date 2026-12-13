@@ -44,3 +44,16 @@ def test_normal_ray_nested_spheres():
     assert result['report']['median_mm']==pytest.approx(1.2,abs=.25)
     assert not result['report']['clinical_resolution_qualified']
     assert np.all(result['thickness_mm'][result['valid']]>0)
+
+
+def test_unused_vertex_compaction_preserves_exact_triangles(monkeypatch):
+    from eonmedimage import reconstruction as r
+    p=np.array([[1,1,1],[2,1,1],[1,2,1],[1,1,2],[10,10,10]],float)
+    f=np.array([[1,2,3],[0,3,2],[0,1,3],[0,2,1]],int)
+    monkeypatch.setattr(r,'marching_cubes',lambda *a,**k:(p,f,None,None))
+    s=r.mask_to_surface(ImageVolume(np.ones((3,3,3),bool),Spatial(),'mask'))
+    assert len(s.points)==4
+    np.testing.assert_array_equal(s.points[s.faces],(p-1)[f])
+    assert s.quality()['signed_volume_mm3']==pytest.approx(1/6)
+    with pytest.raises(ValueError,match='unused=1'):
+        r.Surface(p,f)

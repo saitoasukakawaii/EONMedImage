@@ -1,0 +1,1217 @@
+{
+  "revision": "9362798dc223dcddb3b7db3701fb4301eba2cc5f",
+  "scope": "historical reference reconstruction only; reuse conditional on representation-only unused-vertex compaction",
+  "passed": [
+    {
+      "case": 1,
+      "results": {
+        "true": {
+          "sha256": "1b0ec0cf8233278e4ab1d057a339a2c13dd1c41f3152d877cb68115d42c0a5cd",
+          "io_dice": 1,
+          "volume_mm3": 184838.08447265625,
+          "surface_relative_error": -0.0017870353708031583,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "51fb9adb4425d744c9f15dfd69319f993043722290c92946203d7a7b74ecf586",
+          "io_dice": 1,
+          "volume_mm3": 122836.63760375977,
+          "surface_relative_error": -0.002162041712037155,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49105151244,
+        "job": 151051954171,
+        "commit": "70e0aa9b4e370e3ce42d0c2f487ecac3580f861f"
+      }
+    },
+    {
+      "case": 2,
+      "results": {
+        "true": {
+          "sha256": "f215620119f5d9a40e362bdb7e2515d7fdf5146c99192e0b6b9a8b53f2e675ca",
+          "io_dice": 1,
+          "volume_mm3": 170950.4578857422,
+          "surface_relative_error": -0.0029693718268279934,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "86a518c14cf45211ec0c2559eb23a4b5bcbe347c85cc5c509c27b487126a52a5",
+          "io_dice": 1,
+          "volume_mm3": 216419.63415527344,
+          "surface_relative_error": -0.001670408168682469,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49107489412,
+        "job": 151059346588,
+        "commit": "881367a04de12695cacc0f1d582b7c22f63d51ac"
+      }
+    },
+    {
+      "case": 3,
+      "results": {
+        "true": {
+          "sha256": "b5370ff308b2cc72e5283b4b4e36e312033abc672c939be64a2b4ba0941aadaf",
+          "io_dice": 1,
+          "volume_mm3": 217501.95739746094,
+          "surface_relative_error": -0.002042778836118808,
+          "voxel_face_components": 1,
+          "surface_components": 4,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "4255a07e97ee6dd7905d58cea6147e9dd081d853038289199cfd5b19c6bad037",
+          "io_dice": 1,
+          "volume_mm3": 381341.14453125,
+          "surface_relative_error": -0.0007012578930536417,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 4,
+      "results": {
+        "true": {
+          "sha256": "c07a227bf979652007da5bd0c04be67c17636f596ac817a2376cd17934b86a8d",
+          "io_dice": 1,
+          "volume_mm3": 304251.17047119146,
+          "surface_relative_error": -0.00139130680710986,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "262639f74dc3de8a169884f11529d3818477344471e73adb4be6cbd3db57065d",
+          "io_dice": 1,
+          "volume_mm3": 185233.85980224612,
+          "surface_relative_error": -0.0015723229862365518,
+          "voxel_face_components": 4,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 5,
+      "results": {
+        "true": {
+          "sha256": "898be4c7a970c2cd908ce006ad5e0c8880b67023aa428500fb20b85fbd27cedd",
+          "io_dice": 1,
+          "volume_mm3": 204001.06802399998,
+          "surface_relative_error": -0.002158967759412045,
+          "voxel_face_components": 4,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "c17dc70096499e9df1ceb7b85b08809f5c32b815843cde3fb108cca1e6da41f4",
+          "io_dice": 1,
+          "volume_mm3": 181641.21938999998,
+          "surface_relative_error": -0.0014687381140436884,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 6,
+      "results": {
+        "true": {
+          "sha256": "a33e22d38f0683d90fa8685670588721a25e20c62c918b3c712ac7f7662f7518",
+          "io_dice": 1,
+          "volume_mm3": 227719.21382891526,
+          "surface_relative_error": -0.0016362465046642072,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "92b2c21dd9d4c8c850036d69e9fffe229104934b67342860efdfba513d2963eb",
+          "io_dice": 1,
+          "volume_mm3": 212221.57454420984,
+          "surface_relative_error": -0.0015860831400384967,
+          "voxel_face_components": 4,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 7,
+      "results": {
+        "true": {
+          "sha256": "74304fd809fba78fe8f6dcca6d05b32c67d55214d0ae46610950bd293c2af71a",
+          "io_dice": 1,
+          "volume_mm3": 247848.11890411386,
+          "surface_relative_error": -0.0013432694041731752,
+          "voxel_face_components": 2,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "f088e3343373d7c6950d82dd09de5a49ef30ff855192a1adb326578987222b36",
+          "io_dice": 1,
+          "volume_mm3": 107644.1991119385,
+          "surface_relative_error": -0.001438035412142269,
+          "voxel_face_components": 2,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 8,
+      "results": {
+        "true": {
+          "sha256": "5f966d603f3733dcd86beb1faebf84cd603ec82772b3ecc37be19f72fb10e10c",
+          "io_dice": 1,
+          "volume_mm3": 387865.56747436523,
+          "surface_relative_error": -0.0010893600285721838,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "959d6dbb1f5a4078f3f720be9e352cdbff0bcdaa3a14d24740f4848e25084751",
+          "io_dice": 1,
+          "volume_mm3": 23574.247009277344,
+          "surface_relative_error": -0.005386194966064739,
+          "voxel_face_components": 4,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 9,
+      "results": {
+        "true": {
+          "sha256": "c12b1abadee6877368d1bee3d669a4da9c94c63cd1bc46739fd0c87c8d214c69",
+          "io_dice": 1,
+          "volume_mm3": 153217.7734375,
+          "surface_relative_error": -0.0035171478802197287,
+          "voxel_face_components": 3,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "e18adbacc0ef5fc59560a7823896a0b0be1cc0bcc198303fa3a6208611b78dcf",
+          "io_dice": 1,
+          "volume_mm3": 128129.8828125,
+          "surface_relative_error": -0.0018776278851102557,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49107489412,
+        "job": 151059346588,
+        "commit": "881367a04de12695cacc0f1d582b7c22f63d51ac"
+      }
+    },
+    {
+      "case": 10,
+      "results": {
+        "true": {
+          "sha256": "758a553e794c2e7d1b958ebfa018e2e4a4179b8c3c0e1c3a9ea01827e5ab72f4",
+          "io_dice": 1,
+          "volume_mm3": 254909.97924804688,
+          "surface_relative_error": -0.0018067164544645076,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "91d85ec752224178123fa4b454b9ef85fcd54d999df9c4be4040a2d4e883b515",
+          "io_dice": 1,
+          "volume_mm3": 75557.9345703125,
+          "surface_relative_error": -0.001923432093006494,
+          "voxel_face_components": 2,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 11,
+      "results": {
+        "true": {
+          "sha256": "2c795ef3442d620fbfb5402d1592d54fca0fa0161d87dd0afd115e3003d29118",
+          "io_dice": 1,
+          "volume_mm3": 184930.25155200003,
+          "surface_relative_error": -0.003637344852884583,
+          "voxel_face_components": 7,
+          "surface_components": 4,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "c864be55764d4a6fa22e2d5c83223b814addc266583036667ddf6f2acf1e110f",
+          "io_dice": 1,
+          "volume_mm3": 88447.41376200001,
+          "surface_relative_error": -0.0037756894568299337,
+          "voxel_face_components": 8,
+          "surface_components": 3,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 13,
+      "results": {
+        "true": {
+          "sha256": "20dfa0025cc012ab0a5a5187da2aed6d2d901b80e3aa3a1a9e936e67604156f3",
+          "io_dice": 1,
+          "volume_mm3": 277171.6620259387,
+          "surface_relative_error": -0.002602143537811963,
+          "voxel_face_components": 11,
+          "surface_components": 3,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "2e79021d32df0de1c26fd21ed4b069a779679d4a43c99b5fc6567ae9ceb8cd05",
+          "io_dice": 1,
+          "volume_mm3": 377541.6078624279,
+          "surface_relative_error": -0.001300562832039165,
+          "voxel_face_components": 25,
+          "surface_components": 19,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49107489412,
+        "job": 151059346588,
+        "commit": "881367a04de12695cacc0f1d582b7c22f63d51ac"
+      }
+    },
+    {
+      "case": 14,
+      "results": {
+        "true": {
+          "sha256": "44211e2b31319520959fd5d415b32661738005689b334776dd19eb4e0811d4eb",
+          "io_dice": 1,
+          "volume_mm3": 126327.19360000001,
+          "surface_relative_error": -0.002668203551915882,
+          "voxel_face_components": 7,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "30788da7a9339e2b633ea83f277c87ec45fdc758283562c29454351a33ac3ca7",
+          "io_dice": 1,
+          "volume_mm3": 130350.28480000001,
+          "surface_relative_error": -0.0013504044143057836,
+          "voxel_face_components": 9,
+          "surface_components": 5,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 15,
+      "results": {
+        "true": {
+          "sha256": "78099c2a1566c1a4898ca2f7a40b97e17493ba263e2e149e74f7e7feb26633f6",
+          "io_dice": 1,
+          "volume_mm3": 168215.66619873047,
+          "surface_relative_error": -0.00212543265908971,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "36b1a999bf77edc872076c8021932fb9e03b3a0c2310204f65be087b2a0d57ce",
+          "io_dice": 1,
+          "volume_mm3": 147431.00967407227,
+          "surface_relative_error": -0.0015099207349960064,
+          "voxel_face_components": 2,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 16,
+      "results": {
+        "true": {
+          "sha256": "24c30e22e960a9c03f020af2203ea5aeb8b9e7cd2e6765dae3bdb8536fc5709a",
+          "io_dice": 1,
+          "volume_mm3": 182142.1875,
+          "surface_relative_error": -0.0048891877053666155,
+          "voxel_face_components": 3,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "13b1d2601dde1977cf9ea29aa8f24b09b3796cda84c4740f9a0e6b4a5c7a70de",
+          "io_dice": 1,
+          "volume_mm3": 110409.375,
+          "surface_relative_error": -0.002285528289607597,
+          "voxel_face_components": 5,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 17,
+      "results": {
+        "true": {
+          "sha256": "fb30d85ceef735c6d3fb06fb942430502c6ee1c26bb2243de44984c518379b2e",
+          "io_dice": 1,
+          "volume_mm3": 255309.16882324227,
+          "surface_relative_error": -0.0019347812654471053,
+          "voxel_face_components": 7,
+          "surface_components": 8,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "7095d136130daa5b7ae7dc93c28e18e2bdd5444cf3a03f4b7b071e8be8f770ee",
+          "io_dice": 1,
+          "volume_mm3": 355970.5996398927,
+          "surface_relative_error": -0.0006085138898955789,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 18,
+      "results": {
+        "true": {
+          "sha256": "49559cff76a95493a302bf56e9f9e5ea44c85614e561bb291c027075865138cb",
+          "io_dice": 1,
+          "volume_mm3": 321602.6580810547,
+          "surface_relative_error": -0.0019284744512426677,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "b96a5cef3ef5a75f67444e4ce1ef5dc291c5b3e9b927542c9378bdcada528272",
+          "io_dice": 1,
+          "volume_mm3": 281417.61169433594,
+          "surface_relative_error": -0.0015404610813404274,
+          "voxel_face_components": 2,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 19,
+      "results": {
+        "true": {
+          "sha256": "a0fa56889da5da366565eeb4f03dc9075d9c02b549b0629a4dc43f7d6e8a637a",
+          "io_dice": 1,
+          "volume_mm3": 381310.6785358826,
+          "surface_relative_error": -0.0012195492030222521,
+          "voxel_face_components": 8,
+          "surface_components": 14,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "18c13c5f267a6010b369e5ffd2975bf8aacf64660450fae2727ca0e1638a1712",
+          "io_dice": 1,
+          "volume_mm3": 24191.82526742208,
+          "surface_relative_error": -0.002912770350528726,
+          "voxel_face_components": 2,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49107489412,
+        "job": 151059346588,
+        "commit": "881367a04de12695cacc0f1d582b7c22f63d51ac"
+      }
+    },
+    {
+      "case": 21,
+      "results": {
+        "true": {
+          "sha256": "5e43b9c4f130e25a658309cee9dbd4253865a90798c596eb2832aac1d3a04fac",
+          "io_dice": 1,
+          "volume_mm3": 363628.6193847656,
+          "surface_relative_error": -0.0023578617609855135,
+          "voxel_face_components": 12,
+          "surface_components": 7,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "21f320f04f66cbc4bba09a122b1e4e9622f34c0eb326501c41313cf4072e0a6b",
+          "io_dice": 1,
+          "volume_mm3": 439002.57263183594,
+          "surface_relative_error": -0.0007063245692615627,
+          "voxel_face_components": 18,
+          "surface_components": 7,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 22,
+      "results": {
+        "true": {
+          "sha256": "b9c41a046df738dc5bee9cf3df19a4cf73ba741141d02dc146ef9326393a8511",
+          "io_dice": 1,
+          "volume_mm3": 278764.37622000015,
+          "surface_relative_error": -0.0029186359459074662,
+          "voxel_face_components": 3,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "0019e85fc21c73e7c0a647edb9756c83930482b9d40ce2c9ac33f8125b36367c",
+          "io_dice": 1,
+          "volume_mm3": 164876.11806600008,
+          "surface_relative_error": -0.002966082883851473,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 24,
+      "results": {
+        "true": {
+          "sha256": "906d53979309c5809c1f477049ab4c5d58c0771cbcac91ce2d79f02e9ad66d4e",
+          "io_dice": 1,
+          "volume_mm3": 342938.2052307132,
+          "surface_relative_error": -0.001904138385803389,
+          "voxel_face_components": 22,
+          "surface_components": 16,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "42087a7e9167c9cdb3ab9a3ed8a44d85cf67b430b3b5b1a1432fb7b4cc089208",
+          "io_dice": 1,
+          "volume_mm3": 132572.76278686535,
+          "surface_relative_error": -0.0014511559590834056,
+          "voxel_face_components": 1,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873070,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 25,
+      "results": {
+        "true": {
+          "sha256": "a071f563a2f2df5d89e0486bf81c8ae511fa6d8c57dbb0c6bbb15bc35874b670",
+          "io_dice": 1,
+          "volume_mm3": 195927.99072265625,
+          "surface_relative_error": -0.0030216088257120077,
+          "voxel_face_components": 13,
+          "surface_components": 16,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "68c8548e71b798d51ecff136730b8ebaa3c1728e9654f0b36587b8cf16340a6c",
+          "io_dice": 1,
+          "volume_mm3": 92392.77648925781,
+          "surface_relative_error": -0.001568493014567962,
+          "voxel_face_components": 2,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873070,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 26,
+      "results": {
+        "true": {
+          "sha256": "b0e0fe59fe989cca579ba5ddbb1b2680ef0c37eb557e732ebce5b920c93df75c",
+          "io_dice": 1,
+          "volume_mm3": 396101.7500610354,
+          "surface_relative_error": -0.001981265100643892,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "27fac31769482891b9bac9fb71ab69d94f490ed6af0794e40df5c63d52da0b12",
+          "io_dice": 1,
+          "volume_mm3": 224208.96051025402,
+          "surface_relative_error": -0.0014715889353643652,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873070,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 27,
+      "results": {
+        "true": {
+          "sha256": "52daab8a35df9bc720e82304f0acd1cfcc8d0624611eedbda826c120e54eec4d",
+          "io_dice": 1,
+          "volume_mm3": 243622.13131713867,
+          "surface_relative_error": -0.0014802197496922576,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "1e2b81baee0eaf6ae028d9f0bf5b9d0d191113a03659c97cd06cd4789997847e",
+          "io_dice": 1,
+          "volume_mm3": 67085.67919921875,
+          "surface_relative_error": -0.001195415489641971,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873070,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 28,
+      "results": {
+        "true": {
+          "sha256": "c34e196df45a532042bbabe4cb38ad3d0fbe0aec2c82c6d513b312f728e5229d",
+          "io_dice": 1,
+          "volume_mm3": 236332.33386611938,
+          "surface_relative_error": -0.0020472879635521357,
+          "voxel_face_components": 10,
+          "surface_components": 8,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "86a3fd10483a5ae8e7998011304797d331f9aa185f2dce7e50a13263a263c085",
+          "io_dice": 1,
+          "volume_mm3": 178432.0213394165,
+          "surface_relative_error": -0.0021004757765038518,
+          "voxel_face_components": 4,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873070,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 29,
+      "results": {
+        "true": {
+          "sha256": "e7f7c0979a5a76233cd7a38d39a4b9f7f595eb863702f6289919d5472b1c168a",
+          "io_dice": 1,
+          "volume_mm3": 189179.6875,
+          "surface_relative_error": -0.002554427782365698,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "b302ae964be41f0155cec7173eb71419af7efc753bb9bf19a58b553c7adb3b14",
+          "io_dice": 1,
+          "volume_mm3": 203035.888671875,
+          "surface_relative_error": -0.0015336255288281864,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873070,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 30,
+      "results": {
+        "true": {
+          "sha256": "34a01948b18d724b82c0f11e421ad8bcae26ecf4d50881e2bd933b342237abe0",
+          "io_dice": 1,
+          "volume_mm3": 207195.00000000003,
+          "surface_relative_error": -0.002008977050606431,
+          "voxel_face_components": 3,
+          "surface_components": 3,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "1a9e99fd67b033aaaa21c848cb79cbffee07c252c5e8046743595aa00c458429",
+          "io_dice": 1,
+          "volume_mm3": 144879.37500000003,
+          "surface_relative_error": -0.0016409124832316158,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873070,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 31,
+      "results": {
+        "true": {
+          "sha256": "899d0d7eeb1808d318f1b1cf347b60425c10a30e8acc944084bebe9f70c3dc33",
+          "io_dice": 1,
+          "volume_mm3": 206552.9302597046,
+          "surface_relative_error": -0.0016445173858505857,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "395f3d0d2a59e19ae6b9bbfdae045c2b92c81d1998b1cf3e8e2be5573ee18a69",
+          "io_dice": 1,
+          "volume_mm3": 236612.15229034424,
+          "surface_relative_error": -0.0008578030188765018,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873070,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 32,
+      "results": {
+        "true": {
+          "sha256": "f5ec04da19e028474685de91742782fc12c33de8acb610e088746e74df193ac4",
+          "io_dice": 1,
+          "volume_mm3": 262199.2476654053,
+          "surface_relative_error": -0.0023590474161664376,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "0ee91cf42897ffcd31d05d768165a0432d414b5e74bc7d91ce1aed8b9e435ea3",
+          "io_dice": 1,
+          "volume_mm3": 171498.44384765625,
+          "surface_relative_error": -0.0019578746525912294,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873141,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 33,
+      "results": {
+        "true": {
+          "sha256": "caaa96973396135c58523ee6a52e61642522588b1fb13ffe336454ee9bef604c",
+          "io_dice": 1,
+          "volume_mm3": 152884.33531951904,
+          "surface_relative_error": -0.002759078143300009,
+          "voxel_face_components": 2,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "5255dbd985a0d8921725a848d85adbb845fe8d9f854ab1a346b979cb9170cc50",
+          "io_dice": 1,
+          "volume_mm3": 110077.86806488037,
+          "surface_relative_error": -0.001710545106307304,
+          "voxel_face_components": 2,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873141,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 34,
+      "results": {
+        "true": {
+          "sha256": "f02efe36d284f22ad6679e8af37ca3ceea67d88f86fd900a10e96eeb32155808",
+          "io_dice": 1,
+          "volume_mm3": 169775.43044433428,
+          "surface_relative_error": -0.0023634154272488272,
+          "voxel_face_components": 8,
+          "surface_components": 6,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "61b0ebd6940f23f6181e1ef9ec23987e46d52cf898bd6ffe6b640fefcd71a0bc",
+          "io_dice": 1,
+          "volume_mm3": 175385.46137542077,
+          "surface_relative_error": -0.0009092249110881356,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873141,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 35,
+      "results": {
+        "true": {
+          "sha256": "b2eb28f529d66636cffece86cdf7487ed810f1b2a9d7c89373299a2a2272e94f",
+          "io_dice": 1,
+          "volume_mm3": 312973.37036132795,
+          "surface_relative_error": -0.003425261090996501,
+          "voxel_face_components": 9,
+          "surface_components": 8,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "5ed77f3231fb031595b97d6467405f852f138770ca31c4df5171f623fd7c87ed",
+          "io_dice": 1,
+          "volume_mm3": 138307.1533203124,
+          "surface_relative_error": -0.0037395531795689774,
+          "voxel_face_components": 11,
+          "surface_components": 5,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873141,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 36,
+      "results": {
+        "true": {
+          "sha256": "e8db473f71e97514075d393803579a4f7c31a6e2fe8530bfa398c41ea7999e03",
+          "io_dice": 1,
+          "volume_mm3": 167892.1424255371,
+          "surface_relative_error": -0.003064947248956562,
+          "voxel_face_components": 2,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "ed77c63dde658e5345f74d8ccad8472621885776ec1ea1c3061916abe2512906",
+          "io_dice": 1,
+          "volume_mm3": 110452.08111572266,
+          "surface_relative_error": -0.0024399851193770417,
+          "voxel_face_components": 2,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873141,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 37,
+      "results": {
+        "true": {
+          "sha256": "1e7cdd4169224cae62bfbeae08dd94dba10f4b3b90e3db5652513577d913fd57",
+          "io_dice": 1,
+          "volume_mm3": 334173.2334600001,
+          "surface_relative_error": -0.0017789216223104143,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "5abbaf6b3e29d4c4df4f20af005780a89356beb450ca6425b2385a81cae04352",
+          "io_dice": 1,
+          "volume_mm3": 274801.58159520006,
+          "surface_relative_error": -0.00145697269307965,
+          "voxel_face_components": 4,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873141,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 38,
+      "results": {
+        "true": {
+          "sha256": "3f599cddd03a74f41024d9cecda9794ab030b345b787bba182f09e2f230d4e94",
+          "io_dice": 1,
+          "volume_mm3": 182641.875,
+          "surface_relative_error": -0.0020365161330104797,
+          "voxel_face_components": 2,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "6a144d6be8d0a1d3828b4e2aa502079501ff94d2089753ebc84540738002072e",
+          "io_dice": 1,
+          "volume_mm3": 106770.9375,
+          "surface_relative_error": -0.0016210959794170643,
+          "voxel_face_components": 9,
+          "surface_components": 2,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873141,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 39,
+      "results": {
+        "true": {
+          "sha256": "e98fe321f31491314ae8ef3ea62603770949506cd0b797da314a1cf7935f7ea3",
+          "io_dice": 1,
+          "volume_mm3": 216047.22300000017,
+          "surface_relative_error": -0.0017748411420196453,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "990b3faf53487c4c6946c9f888794abd535141327efda2454f815ce3d97005c1",
+          "io_dice": 1,
+          "volume_mm3": 104932.42200000008,
+          "surface_relative_error": -0.0016253961049302879,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873141,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 40,
+      "results": {
+        "true": {
+          "sha256": "79d00f6fd6ecdc64506c9bedbd31d8f1ce417bac8ac08720e0303c29e3527d2c",
+          "io_dice": 1,
+          "volume_mm3": 214189.8294067385,
+          "surface_relative_error": -0.001520248865911067,
+          "voxel_face_components": 7,
+          "surface_components": 3,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        },
+        "false": {
+          "sha256": "6a7766d0012fd8a4a3c65543c6729143efc69f13befebca52e37d3943eba0155",
+          "io_dice": 1,
+          "volume_mm3": 54620.87631225592,
+          "surface_relative_error": -0.002193374741196963,
+          "voxel_face_components": 1,
+          "surface_components": 1,
+          "open_edges": 0,
+          "nonmanifold_edges": 0,
+          "pass": true
+        }
+      },
+      "evidence": {
+        "run": 49107489412,
+        "job": 151059346588,
+        "commit": "881367a04de12695cacc0f1d582b7c22f63d51ac"
+      }
+    }
+  ],
+  "failed": [
+    {
+      "case": 12,
+      "error": "ValueError: degenerate, duplicate or unused surface elements",
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066872839,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 20,
+      "error": "ValueError: degenerate, duplicate or unused surface elements",
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    },
+    {
+      "case": 23,
+      "error": "ValueError: degenerate, duplicate or unused surface elements",
+      "evidence": {
+        "run": 49109860964,
+        "job": 151066873111,
+        "commit": "646f17eb9218af1d65e4bb964d6d5eeea297e12e"
+      }
+    }
+  ]
+}

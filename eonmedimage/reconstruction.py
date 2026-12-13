@@ -17,8 +17,11 @@ class Surface:
             raise ValueError('invalid triangular surface')
         f=np.array(raw,np.int64,copy=True)
         a,b,c=p[f].transpose(1,0,2)
-        if np.any(np.linalg.norm(np.cross(b-a,c-a),axis=1)<=1e-12) or len(np.unique(np.sort(f,axis=1),axis=0))!=len(f) or len(np.unique(f))!=len(p):
-            raise ValueError('degenerate, duplicate or unused surface elements')
+        degenerate=int(np.count_nonzero(np.linalg.norm(np.cross(b-a,c-a),axis=1)<=1e-12))
+        duplicate=len(f)-len(np.unique(np.sort(f,axis=1),axis=0))
+        unused=len(p)-len(np.unique(f))
+        if degenerate or duplicate or unused:
+            raise ValueError(f'invalid surface elements: degenerate={degenerate}, duplicate={duplicate}, unused={unused}')
         p.setflags(write=False); f.setflags(write=False)
         object.__setattr__(self,'points',p); object.__setattr__(self,'faces',f)
 
@@ -55,6 +58,12 @@ def mask_to_surface(mask):
     if mask.kind!='mask' or not mask.data.any(): raise ValueError('nonempty binary mask required')
     # Padding makes border truncation explicit as a closed cap at half voxel.
     p,f,_,_=marching_cubes(np.pad(mask.data.astype(np.uint8),1),0.5,allow_degenerate=False,gradient_direction='ascent')
+    # Some Lewiner outputs retain unused vertices after degeneracy filtering.
+    # Compact only unreferenced indices. All oriented triangle coordinates,
+    # vertex identities of incident faces and topology remain exactly unchanged.
+    used,local=np.unique(f.ravel(),return_inverse=True)
+    if len(used)!=len(p):
+        p=p[used]; f=local.reshape(-1,3)
     p=mask.spatial.world(p-1)
     if np.linalg.det(mask.spatial.matrix)<0: f=f[:,::-1]
     result=Surface(p,f)
