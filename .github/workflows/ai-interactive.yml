@@ -1,0 +1,23 @@
+name: AI interactive research
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/interactive.py'
+      - 'tests/test_ai_interactive.py'
+      - '.github/workflows/ai-interactive.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interactive-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_interactive.py
+      - run: python -m eonmedimage.ai_pipeline.interactive catalog

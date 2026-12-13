@@ -39,3 +39,9 @@ existing handoffs and optional native executions, use the read-only
 audit in docs/AI_REVIEWED_DOWNSTREAM_AUDIT.md. A two-label TL/FL prediction
 does not authorize flap, tear or wall inference. Never run a solver or
 approve clinical use through this audit.
+
+## Interactive candidates
+For explicitly supplied LPS points, ROI, trusted local model and resource
+budgets, see docs/AI_INTERACTIVE.md. Never invent prompts, automatically
+approve outputs or use clicked voxels as independent accuracy evidence.
+The catalog lists capabilities only; it does not select or download models.
