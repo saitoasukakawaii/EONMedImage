@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/active_cycle_multiscale.py'
       - 'scripts/active_cycle_audit.py'
+      - 'scripts/active_cycle_resume.py'
+      - 'tests/test_medimg_active_resume.py'
       - 'scripts/native_active_multiscale/**'
       - 'tests/test_medimg_active_cycle.py'
       - '.github/workflows/medimg-native-active.yml'
@@ -54,8 +56,8 @@ jobs:
           sudo apt-get install -y gfortran libeigen3-dev libfftw3-dev
           python -m pip install . ./upstream-eonmesh
       - run: python -m pip install '.[test]'
-      - run: python -m pytest -q tests/test_medimg_active_cycle.py
-      - run: python scripts/active_cycle_multiscale.py active-evidence --cycles 3 --phases 128
+      - run: python -m pytest -q tests/test_medimg_active_cycle.py tests/test_medimg_active_resume.py
+      - run: python scripts/active_cycle_multiscale.py active-evidence --cycles 8 --phases 128
       - name: Apply exact reviewed native overlays
         run: |
           git -C upstream-eonsim apply --check "$PWD/upstream-coupling/patches/eonsim-external-window-04eaf9c7.patch"
@@ -71,6 +73,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # setup-python owns the installed MEDIMG/NumPy environment.
+          # Activate the locked PETSc toolchain only for native ABI and MPI.
+          MEDIMG_PYTHON="$(command -v python)"
           state="$PWD/upstream-eonsim/.cloud"
           export MAMBA_ROOT_PREFIX="$state/mamba"
           eval "$("$state/micromamba" shell hook -s bash)"
@@ -91,7 +96,17 @@ jobs:
             -DEONSIM_ENABLE_OPENMP=OFF -DEONSIM_ENABLE_ELEMENT_SIMD=OFF
           cmake --build build-native-active --target medimg-native-active-multiscale --parallel 2
           ldd build-native-active/medimg-native-active-multiscale | tee active-evidence/runtime-linkage.txt
-          mpiexec -n 1 build-native-active/medimg-native-active-multiscale active-evidence active-evidence/rank1
+          "$MEDIMG_PYTHON" -c 'import sys, numpy, scipy, meshio, eonmedimage; print("MEDIMG interpreter:",sys.executable,"NumPy:",numpy.__version__)'
+          # The rejected three-beat pilot was not periodic. Review a fixed
+          # eight-beat budget, advancing one beat at a time from committed state.
+          for beat in $(seq 1 8); do
+            "$MEDIMG_PYTHON" scripts/active_cycle_resume.py run active-evidence active-work build-native-active/medimg-native-active-multiscale --ranks 1 --next-cycle --mpiexec "$CONDA_PREFIX/bin/mpiexec"
+            "$MEDIMG_PYTHON" scripts/active_cycle_resume.py assess active-evidence active-work > active-evidence/periodic-progress.json
+            cat active-evidence/periodic-progress.json
+            status=$("$MEDIMG_PYTHON" -c 'import json; print(json.load(open("active-evidence/periodic-progress.json"))["state"])')
+            if [[ "$status" == PERIODIC_CONVERGED || "$status" == BUDGET_EXHAUSTED_NOT_CONVERGED ]]; then break; fi
+          done
+          "$MEDIMG_PYTHON" scripts/active_cycle_resume.py assemble active-evidence active-work active-evidence/rank1
       - name: Independent active full-cycle and periodic-state audit
         run: python scripts/active_cycle_audit.py active-evidence active-evidence/rank1
       - uses: actions/upload-artifact@v4
@@ -100,6 +115,7 @@ jobs:
           name: native-active-cycle-evidence
           path: |
             active-evidence/fixture.json
+            active-evidence/periodic-progress.json
             active-evidence/ale/ports.json
             active-evidence/ale/case.yaml
             active-evidence/native/cardio1d.yaml
@@ -109,3 +125,8 @@ jobs:
             active-evidence/rank*/active-receipt.json
             active-evidence/rank*/state_rank*.jsonl
             active-evidence/rank*/replay.ok
+            active-evidence/rank*/journal-source.json
+            active-work/identity.json
+            active-work/segments/*/receipt.json
+            active-work/segments/*/native-segment.json
+            active-work/segments/*/runner.log
