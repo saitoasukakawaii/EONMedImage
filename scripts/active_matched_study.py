@@ -192,10 +192,28 @@ def check_plan(study,expected_sha=None):
         or set(p["arms"])!=set(ARMS) or (study/"inputs").is_symlink()
         or {x.name for x in (study/"inputs").iterdir()}!=set(ARMS)):
         raise ValueError("invalid frozen study plan")
+    base=study/"inputs/baseline"
+    f,s,g=_base(base)
+    base_mesh=_inventory(base/"mesh")
+    base_native=_inventory(base/"native")
+    from eonmedimage.exchange.ale_ports import verify_ale
+    ports=verify_ale(base/"mesh",base/"ale")
     for name,(kind,factor) in ARMS.items():
         root=study/"inputs"/name;_check_inputs(root)
         if p["arms"][name]!={"factor":kind,"multiplier":factor,"files":_inventory(root)}:
             raise ValueError("frozen input or contrast mismatch: "+name)
+        ff,ss,gg=contrast(f,s,g,name)
+        for key,path in (("native_fsi_manifest_sha256","ale/manifest.json"),
+                         ("native_1d_manifest_sha256","native/manifest.json"),
+                         ("crosswalk_sha256","crosswalk.json")):
+            ff[key]=digest(root/path)
+        if (_json(root/"fixture.json")!=ff or _json(root/"ale/reviewed-spec.json")!=ss
+            or _json(root/"mesh/recipe.json")!=gg or _inventory(root/"native")!=base_native
+            or kind!="axial" and _inventory(root/"mesh")!=base_mesh
+            or kind!="axial" and digest(root/"crosswalk.json")!=digest(base/"crosswalk.json")):
+            raise ValueError("arm differs from frozen one-factor semantics: "+name)
+        fixture_identity(root)
+        _ports_equal(ports,verify_ale(root/"mesh",root/"ale"))
     return p
 
 
