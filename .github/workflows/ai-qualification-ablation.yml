@@ -1,0 +1,23 @@
+name: AI qualification and ablation
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/foundation_study.py'
+      - 'eonmedimage/ai_pipeline/partial_ablation.py'
+      - 'tests/test_ai_qualification_ablation.py'
+      - '.github/workflows/ai-qualification-ablation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualification-ablation-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_qualification_ablation.py
