@@ -32,3 +32,10 @@ and independently recheck per-label confusion, surface distances,
 voxel-skeleton overlap and disagreement. Never hide missing cases,
 reinterpret disagreement as calibrated uncertainty or treat the report
 as anatomy review or a downstream simulation qualification.
+
+## Reviewed downstream sensitivity
+Only for an operator-supplied, explicitly reviewed full-label pair with
+existing handoffs and optional native executions, use the read-only
+audit in docs/AI_REVIEWED_DOWNSTREAM_AUDIT.md. A two-label TL/FL prediction
+does not authorize flap, tear or wall inference. Never run a solver or
+approve clinical use through this audit.
