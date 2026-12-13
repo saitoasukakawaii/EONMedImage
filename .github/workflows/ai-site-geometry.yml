@@ -1,0 +1,23 @@
+name: AI site and geometry objective
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/generalization.py'
+      - 'eonmedimage/ai_pipeline/geometry_loss.py'
+      - 'tests/test_ai_site_geometry_loss.py'
+      - '.github/workflows/ai-site-geometry.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  site-geometry-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_site_geometry_loss.py tests/test_ai_next.py::test_sites_grouped_and_model_identity
