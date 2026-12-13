@@ -77,9 +77,12 @@ def centerline_repair(labels,envelope,paths,*,tl_id=1,fl_id=2,margin=0.2,
     for k,mask in ((tl_id,tl),(fl_id,fl)):
         p=paths[k]
         if np.any(p.radii<=0): raise ValueError("invalid reviewed radii")
-        known=labels.spatial.world(np.argwhere(mask))
-        d,s,r=_project(known,p)
-        support=np.sort(s[d<=r*radius_factor])
+        known=np.argwhere(mask)
+        chunks=[]
+        for start in range(0,len(known),16384):
+            d,s,r=_project(labels.spatial.world(known[start:start+16384]),p)
+            chunks.append(s[d<=r*radius_factor])
+        support=np.sort(np.concatenate(chunks))
         score=np.full(len(unknown),np.inf)
         for start in range(0,len(unknown),16384):
             stop=min(start+16384,len(unknown))

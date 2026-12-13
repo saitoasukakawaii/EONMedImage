@@ -29,7 +29,7 @@ def compare_aorta(manifest,model_config,destination,*,prediction_ids,reference_i
     if set(doc)-{"model","config"}: raise ValueError("unexpected model config fields")
     spec=ModelSpec(**doc["model"]); config=doc.get("config",{})
     if not set(pred_ids)<=set(spec.labels) or not isinstance(config,dict): raise ValueError("unknown predicted label")
-    cases=[c for c in load_manifest(manifest,verify=False) if c.split=="test"]
+    cases=[c for c in load_manifest(manifest) if c.split=="test"]
     if len(cases)<min_cases: raise ValueError("insufficient held-out cases")
     root=Path(destination).absolute()
     contract={"schema":"eonmedimage.ai.aorta-comparison.v1","dataset_sha256":digest(manifest),

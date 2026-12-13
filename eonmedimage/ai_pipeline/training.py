@@ -6,7 +6,7 @@ import numpy as np
 from .contracts import aligned, fingerprint, resolve_device
 from ..exchange.bundle import digest
 
-def fit_supervised(model,train,validation,destination,*,classes,epochs,learning_rate,mean,std,device="cpu",seed=0):
+def fit_supervised(model,train,validation,destination,*,classes,epochs,learning_rate,mean,std,device="cpu",seed=0,loss_fn=None):
     """Train a caller-supplied trusted torch module on same-grid 3D patches.
 
     Inputs are preselected (ImageVolume, label ImageVolume) pairs, with
@@ -35,7 +35,8 @@ def fit_supervised(model,train,validation,destination,*,classes,epochs,learning_
     torch.manual_seed(seed)
     model=model.to(device)
     opt=torch.optim.AdamW(model.parameters(),lr=learning_rate)
-    criterion=torch.nn.CrossEntropyLoss()
+    if loss_fn is not None and not callable(loss_fn): raise ValueError("loss_fn must be callable")
+    criterion=torch.nn.CrossEntropyLoss() if loss_fn is None else loss_fn
     def loss(pair):
         image,labels=pair
         x=torch.from_numpy(((image.data.astype(np.float32)-mean)/std)[None,None]).to(device)
@@ -43,7 +44,9 @@ def fit_supervised(model,train,validation,destination,*,classes,epochs,learning_
         logits=model(x)
         if not isinstance(logits,torch.Tensor) or tuple(logits.shape)!=(1,classes,*image.shape) or not torch.isfinite(logits).all():
             raise ValueError("invalid training logits")
-        return criterion(logits,y)
+        value=criterion(logits,y)
+        if not isinstance(value,torch.Tensor) or value.ndim!=0 or not torch.isfinite(value): raise ValueError("expected finite scalar training loss")
+        return value
     history=[]; best=float("inf"); state=None
     for epoch in range(epochs):
         model.train(); tr=[]

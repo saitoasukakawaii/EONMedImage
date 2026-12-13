@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from ..exchange.bundle import digest
 from ..io.volume import read_volume,write_volume
-from .contracts import aligned,fingerprint
+from .contracts import aligned,numeric_image_fingerprint
 
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -73,7 +73,7 @@ def load_manifest(path,*,verify=True):
         if verify:
             src,ref=c.load()
             # Detect identical numeric arrays despite container format or dtype.
-            key=fingerprint(src.with_data(src.data.astype(np.float64),"intensity"))
+            key=numeric_image_fingerprint(src)
             if key in content: raise ValueError("duplicate image content in dataset")
             content[key]=i
         cases.append(c)
