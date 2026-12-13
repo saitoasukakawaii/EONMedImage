@@ -304,6 +304,10 @@ def _autocast(device,precision):
 def _pick(model,pool,ex,device):
     # Same number of optimizer steps as ordinary sampling, with a frozen
     # candidate count. Scores use training labels only and common CE.
+    if len(pool)==1:
+        a,b=pool[0]
+        x,y=torch.from_numpy(a).to(device),torch.from_numpy(b).to(device)
+        return x,y,bool(y.any() or ex[:,1:].any())
     best=None; score=-math.inf
     with torch.no_grad():
         for a,b in pool:
@@ -429,6 +433,11 @@ def run(root,sha,*,max_epochs):
                     if not int(flag):
                         raise ValueError("nonfinite distributed gradient; no silent step skipping")
                     scaler.step(opt); scaler.update()
+                    flag=torch.tensor(int(all(torch.isfinite(v).all() for v in student.parameters())),device=device)
+                    if world>1:
+                        dist.all_reduce(flag,op=dist.ReduceOp.MIN)
+                    if not int(flag):
+                        raise ValueError("nonfinite distributed updated weights")
                     if teacher is not None:
                         with torch.no_grad():
                             for a,b in zip(teacher.parameters(),student.parameters()):
