@@ -83,3 +83,7 @@ See [anatomy closure](docs/MEDIMG_ANATOMY_CLOSURE.md) for schema, orientation, v
 ## MEDIMG-19–26: shared material mesh and qualification
 
 See [MEDIMG-19–26](docs/MEDIMG_19_26.md). New bounded reference path: reviewed five-anatomy voxel mask → common-node Tet4 → constrained interface smoothing → EONMesh labelled_tet → explicit synthetic EONSim smoke. The exterior and junctions stay fixed during smoothing; no general self-intersection or production patient mesh guarantee. Public mask validation and anchored PC-MRI phase unwrapping are separate workflows.
+
+## MEDIMG-27–34 research qualification
+
+See [MEDIMG-27–34](docs/MEDIMG_27_34.md): collision-gated common material PLC, jointly smoothed outer wall/flap, constrained TetGen, explicit multi-FL review, real public data comparison and nonzero synthetic FSI. `prepare-fsi` prepares a reviewed research case; it does not claim it has been solved or clinically validated.

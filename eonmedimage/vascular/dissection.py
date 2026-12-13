@@ -20,8 +20,10 @@ class Dissection:
     tears: tuple = ()
     wall: ImageVolume | None = None
     thrombus: ImageVolume | None = None
+    allow_disconnected_false_lumen: bool = False
 
     def __post_init__(self):
+        if type(self.allow_disconnected_false_lumen)!=bool: raise ValueError('explicit boolean false lumen policy required')
         ref = self.true_lumen
         fields = [ref, self.false_lumen, self.flap]
         fields += [v for v in (self.wall, self.thrombus) if v is not None]
@@ -41,8 +43,11 @@ class Dissection:
     def report(self):
         s = ndi.generate_binary_structure(3, 1)
         tl, fl, flap = (v.data.astype(bool) for v in (self.true_lumen,self.false_lumen,self.flap))
-        if ndi.label(tl,s)[1] != 1 or ndi.label(fl,s)[1] != 1:
-            raise ValueError('each lumen must be face-connected')
+        fl_ids,nfl=ndi.label(fl,s)
+        if ndi.label(tl,s)[1]!=1 or (nfl!=1 and not self.allow_disconnected_false_lumen):
+            raise ValueError('each lumen must be face-connected unless explicit multi-FL policy')
+        if self.allow_disconnected_false_lumen and not all(np.any(ndi.binary_dilation(fl_ids==i,s)&flap) for i in range(1,nfl+1)):
+            raise ValueError('each false lumen component must border the reviewed flap')
         dt, df = ndi.binary_dilation(tl,s), ndi.binary_dilation(fl,s)
         if np.any(dt & fl):
             raise ValueError('unlabelled true/false communication; annotate the tear volume')
@@ -71,7 +76,14 @@ class Dissection:
         for name in ('wall','thrombus'):
             v=getattr(self,name)
             if v is not None: volumes[name]=float(v.data.sum()*voxel)
-        return {'volumes_mm3':volumes,'tears':tears,'fluid_components':int(ndi.label(fluid,s)[1]),'contact_area_method':'voxel_faces_not_smooth_orifice'}
+        report={'volumes_mm3':volumes,'tears':tears,'fluid_components':int(ndi.label(fluid,s)[1]),'contact_area_method':'voxel_faces_not_smooth_orifice'}
+        if self.allow_disconnected_false_lumen:
+            fluid_ids,_=ndi.label(fluid,s); connected_id=int(fluid_ids[tl][0])
+            report['false_lumen_components']=[{'id':i,'volume_mm3':float((fl_ids==i).sum()*voxel),
+                'connected_to_true_lumen':bool(np.any((fl_ids==i)&(fluid_ids==connected_id))),
+                'contacting_tears':[t.name for t in self.tears if np.any(ndi.binary_dilation(t.mask.data.astype(bool),s)&(fl_ids==i))]}
+                for i in range(1,nfl+1)]
+        return report
 
     def fluid_mask(self):
         m=self.true_lumen.data.astype(bool)|self.false_lumen.data.astype(bool)
@@ -100,7 +112,7 @@ def phantom():
     return Dissection(v(lumen&(x<-.25)),v(lumen&(x>.25)),v(central&~a&~b),(Tear('proximal',v(a)),Tear('distal',v(b))),v(wall))
 
 
-def from_combined_lumen(true_lumen,false_lumen,flap,combined_lumen,*,wall=None,thrombus=None):
+def from_combined_lumen(true_lumen,false_lumen,flap,combined_lumen,*,wall=None,thrombus=None,allow_disconnected_false_lumen=False):
     """Find candidate tears only in the residual of reviewed segmentation masks.
 
     Every residual connected component must bridge both lumina. This is not
@@ -118,7 +130,7 @@ def from_combined_lumen(true_lumen,false_lumen,flap,combined_lumen,*,wall=None,t
         raise ValueError('candidate tear overlaps flap')
     regions,n=ndi.label(residual,ndi.generate_binary_structure(3,1))
     tears=tuple(Tear(f'candidate_{i:03d}',ref.with_data(regions==i,'mask')) for i in range(1,n+1))
-    result=Dissection(ref,false_lumen,flap,tears,wall,thrombus)
+    result=Dissection(ref,false_lumen,flap,tears,wall,thrombus,allow_disconnected_false_lumen)
     if not np.array_equal(result.fluid_mask().data,full):
         raise ValueError('candidate tear reconstruction changed combined lumen')
     return result
