@@ -45,3 +45,11 @@ For explicitly supplied LPS points, ROI, trusted local model and resource
 budgets, see docs/AI_INTERACTIVE.md. Never invent prompts, automatically
 approve outputs or use clicked voxels as independent accuracy evidence.
 The catalog lists capabilities only; it does not select or download models.
+
+## Dissection annotations and candidate geometry
+Use the unified dissection-research entrypoint and
+docs/AI_DISSECTION_RESEARCH.md for explicit reviewed annotation
+coverage and unreviewed geometric candidate diagnostics. Never infer
+confirmed absence from missing labels. Flap gap and tear contact
+candidates are not proven anatomy. Wall/thrombus masks must be supplied
+explicitly. Keep all local reports and identifiers private.

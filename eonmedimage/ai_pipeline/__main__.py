@@ -9,8 +9,18 @@ from .quality import review
 from ..io.volume import read_volume
 
 def main(argv=None):
+    import sys
+    argv=sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in ("interactive","dissection-research"):
+        if argv[0]=="interactive":
+            from .interactive import main as run
+        else:
+            from .dissection_research import main as run
+        return run(argv[1:])
     p=argparse.ArgumentParser(prog="python -m eonmedimage.ai_pipeline")
     sub=p.add_subparsers(dest="command",required=True)
+    sub.add_parser("interactive",help="local point-prompt candidate commands")
+    sub.add_parser("dissection-research",help="annotation coverage and candidate diagnostics")
     a=sub.add_parser("inventory"); a.add_argument("directory")
     a=sub.add_parser("predict"); a.add_argument("input"); a.add_argument("spec"); a.add_argument("output")
     a.add_argument("--device",default="cpu"); a.add_argument("--ground-truth"); a.add_argument("--min-dice",type=float)

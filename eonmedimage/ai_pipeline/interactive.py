@@ -224,7 +224,7 @@ def check_proposal(directory):
     return actual
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("catalog")
@@ -235,7 +235,7 @@ def main():
     a.add_argument("--device", required=True)
     a = sub.add_parser("check")
     a.add_argument("directory")
-    args = p.parse_args()
+    args = p.parse_args(argv)
     if args.command == "catalog":
         result = catalog()
     elif args.command == "propose":
