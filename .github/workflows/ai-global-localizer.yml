@@ -1,0 +1,50 @@
+name: AI full-field ROI localization
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/global_localizer.py'
+      - 'scripts/ai_global_localizer.py'
+      - 'scripts/ai_graz_global_localizer.py'
+      - 'tests/test_ai_global_localizer.py'
+      - '.github/workflows/ai-global-localizer.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ai-global-localizer-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  global-localizer-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_global_localizer.py
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+  real-graz-global-localizer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[medical,test]'
+      - run: python scripts/ai_graz_global_localizer.py --out global-localizer-receipt.json
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: public-graz-global-localizer-numeric-receipt
+          path: global-localizer-receipt.json
+          retention-days: 30
