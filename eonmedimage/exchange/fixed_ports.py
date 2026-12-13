@@ -21,8 +21,8 @@ from .bundle import digest,dump_json
 
 UPSTREAM={
     'eonsim_base':'04eaf9c7c67f3779a50cffded95d22808c7bb5ac',
-    'coupling_candidate':'257f2ca36665e2135e3ee409b134e408e98631ec',
-    'adapter_scope':'candidate ordered fixed-port BE pressure windows; not moving ports'
+    'coupling_revision':'42b69b2380e7e758a0f65ab11565e4860851d93a',
+    'adapter_scope':'ordered fixed-port BE pressure windows; not moving ports'
 }
 
 
