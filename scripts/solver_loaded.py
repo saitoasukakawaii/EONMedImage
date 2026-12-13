@@ -18,19 +18,27 @@ def main():
     args=p.parse_args(); exe=args.eonsim.resolve(strict=True); root=args.out.resolve(); root.mkdir(parents=True,exist_ok=False)
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tests'))
     from test_medimg_19_26 import mini,rules
+    from eonmedimage.vascular.dissection import Dissection
     from eonmedimage.exchange.dissection import export_dissection
     from eonmedimage.exchange.fsi_workflow import prepare_fsi
     import meshio
-    bundle=export_dissection(root/'anatomy',mini())
-    # Both inlet and pressure vary periodically. Inlet flux uses a normalized
-    # rectangle spanning the two tagged fluid openings, explicitly in metres.
+    d=mini()
+    # Proximal false lumen cap: one physical TL inlet; no nonzero inlet
+    # condition on the flap rim between two disconnected openings.
+    cap=d.false_lumen.data&(np.indices(d.false_lumen.shape)[2]==0)
+    d=Dissection(d.true_lumen,d.false_lumen.with_data(d.false_lumen.data&~cap),
+                 d.flap,d.tears,d.wall.with_data(d.wall.data|cap))
+    ports=rules(); ports[0]={**ports[0],'labels':[1]}
+    bundle=export_dissection(root/'anatomy',d)
+    # Smoothly start both periodic loads from zero. Explicit true-lumen
+    # rectangular cross section in metres; the profile vanishes at its rim.
     # Small loads are deliberate for short verification, not patient physiology.
     physics={'dt':.001,'steps':4,'density':1060.,'viscosity':.004,'solid_density':1100.,
-             'young':100000.,'poisson':.3,'pressure':1.,'pressure_time':{'amplitude':.5,'period':.008},
-             'inlet':{'tag':1,'flow_rate':{'mean':2e-9,'amplitude':1e-9,'period':.008,'axis':2,
-                       'lower':[.00025,.00025,-.00025],'upper':[.00375,.00275,-.00025]}},
+             'young':100000.,'poisson':.3,'pressure':0.,'pressure_time':{'amplitude':1.,'period':.016},
+             'inlet':{'tag':1,'flow_rate':{'mean':0.,'amplitude':2e-9,'period':.016,'axis':2,
+                       'lower':[.00025,.00025,-.00025],'upper':[.00175,.00275,-.00025]}},
              'output_interval':1}
-    spec={'reviewed':True,'boundary_rules':rules(),'mesher':'voxel','physics':physics,
+    spec={'reviewed':True,'boundary_rules':ports,'mesher':'voxel','physics':physics,
           'smoothing':{'iterations':2,'max_label_volume_change':.1}}
     case=prepare_fsi(bundle,spec,root/'case')
     cfg=json.loads((case/'case.yaml').read_text())
@@ -40,7 +48,10 @@ def main():
         cfg['output']=f'results/n{steps}.vtu'
         cfgpath=case/f'case_n{steps}.yaml'; cfgpath.write_text(json.dumps(cfg,indent=2))
         with (root/f'solver_n{steps}.log').open('w') as log:
-            subprocess.run([str(exe),'-case',str(cfgpath)],cwd=case,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=300)
+            proc=subprocess.run([str(exe),'-case',str(cfgpath)],cwd=case,stdout=log,stderr=subprocess.STDOUT,timeout=300)
+        if proc.returncode:
+            print((root/f'solver_n{steps}.log').read_text(encoding='utf-8',errors='replace')[-12000:],flush=True)
+            raise RuntimeError(f'EONSim returned {proc.returncode} on n{steps}')
         with (case/'results'/f'n{steps}.csv').open(newline='') as f: rows=list(csv.DictReader(f))
         if [int(row['step']) for row in rows]!=list(range(1,steps+1)) or not np.isclose(float(rows[-1]['time']),.004):
             raise ValueError('incomplete accepted time steps')

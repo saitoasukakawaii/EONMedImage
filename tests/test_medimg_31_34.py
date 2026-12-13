@@ -33,3 +33,19 @@ def test_prepared_workflow_requires_review(tmp_path):
     assert json.loads((root/'qualification.json').read_text())['state']=='PREPARED_NOT_SOLVED'
     assert check(root/'mesh')['mode']=='fsi'
     assert not (root/'results').exists()
+
+
+def test_inlet_rim_conflict_rejected(tmp_path):
+    import os
+    if os.environ.get('MEDIMG_PLC')!='1': pytest.skip('requires EONMesh backend')
+    from test_medimg_19_26 import mini,rules
+    from eonmedimage.exchange.dissection import export_dissection
+    from eonmedimage.exchange.fsi_workflow import prepare_fsi
+    d=export_dissection(tmp_path/'anatomy',mini())
+    spec={'reviewed':True,'boundary_rules':rules(),'physics':{'dt':.001,'steps':1,'density':1060.,
+           'viscosity':.004,'solid_density':1100.,'young':1e5,'poisson':.3,'pressure':1.,
+           'inlet':{'tag':1,'flow_rate':{'mean':1e-9,'amplitude':0.,'period':1.,'axis':2,
+                    'lower':[.00025,.00025,-.00025],'upper':[.00375,.00275,-.00025]}}}}
+    with pytest.raises(ValueError,match='homogeneous/interface'):
+        prepare_fsi(d,spec,tmp_path/'out')
+    assert not (tmp_path/'out').exists()

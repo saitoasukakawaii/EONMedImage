@@ -15,6 +15,68 @@ from ..vascular.tetmesh import tetrahedralize,export_tet_reference
 from ..vascular.plc import smooth_joint,remesh_tetgen
 
 
+def check_flow_inlet(meshdir,inlet):
+    """Match EONSim's normalized rectangle/circle profile at interface rims.
+
+    Reject a nonzero profile on shared nodes, out-of-plane coordinates,
+    incorrect direction or zero discrete flux before writing the solver case.
+    Does not replace the solver's own native preflight.
+    """
+    if 'flow_rate' not in inlet:
+        return {'kind':'native_affine_check_pending'}
+    import meshio
+    from contextlib import redirect_stdout
+    import io
+    with redirect_stdout(io.StringIO()):
+        m=meshio.read(Path(meshdir)/'fluid.msh')
+    faces=m.get_cells_type('triangle')
+    tags=m.get_cell_data('gmsh:physical','triangle')
+    cap=faces[tags==1]; wall=faces[tags==3]
+    if not len(cap) or not len(wall): raise ValueError('missing inlet or interface')
+    ids=np.unique(cap); shared=np.intersect1d(ids,np.unique(wall))
+    p=m.points[ids]; flow=inlet['flow_rate']
+    if flow.get('profile','rectangle')=='rectangle':
+        ax=flow['axis']; lo=np.asarray(flow['lower'],float); hi=np.asarray(flow['upper'],float)
+        if type(ax)!=int or ax not in (0,1,2) or lo.shape!=(3,) or hi.shape!=(3,) or not np.isfinite([lo,hi]).all() or lo[ax]!=hi[ax] or np.any(np.delete(hi-lo,ax)<=0):
+            raise ValueError('invalid rectangular inlet bounds')
+        if np.any(p<lo-1e-12) or np.any(p>hi+1e-12):
+            raise ValueError('inlet outside reviewed rectangular bounds')
+        axes=[j for j in range(3) if j!=ax]
+        r=np.clip((p[:,axes]-lo[axes])/(hi[axes]-lo[axes]),0,1)
+        shape=np.prod(r*(1-r),axis=1)
+        inward=np.eye(3)[ax]
+    elif flow.get('profile')=='circle':
+        center=np.asarray(flow['center'],float); radius=float(flow['radius'])
+        if center.shape!=(3,) or not np.isfinite(center).all() or not np.isfinite(radius) or radius<=0:
+            raise ValueError('invalid circular inlet')
+        if 'direction' in flow:
+            inward=np.asarray(flow['direction'],float)
+        else:
+            ax=flow['axis']
+            if type(ax)!=int or ax not in (0,1,2): raise ValueError('invalid inlet axis')
+            inward=np.eye(3)[ax]
+        if inward.shape!=(3,) or not np.isfinite(inward).all() or np.linalg.norm(inward)==0:
+            raise ValueError('invalid inward direction')
+        inward=inward/np.linalg.norm(inward)
+        d=p-center; axial=d@inward
+        radial=d-axial[:,None]*inward
+        rr=np.sum(radial**2,axis=1)/radius**2
+        if np.any(abs(axial)>1e-12) or np.any(rr>1+1e-12): raise ValueError('inlet outside reviewed circle')
+        shape=np.maximum(0,1-rr)
+    else: raise ValueError('unknown inlet flow profile')
+    by_node=np.zeros(len(m.points)); by_node[ids]=shape
+    if np.any(abs(by_node[shared])>1e-12):
+        raise ValueError('inlet flow conflicts with homogeneous/interface constraint: split ports or choose a compatible profile')
+    a,b,c=m.points[cap].transpose(1,0,2)
+    normal_area=np.cross(b-a,c-a)*.5; area=np.linalg.norm(normal_area,axis=1)
+    if np.any(area<=0) or np.any(abs((normal_area@inward)/area+1)>1e-10):
+        raise ValueError('inlet direction does not oppose outward face normal')
+    flux=float(np.sum(area*np.mean(by_node[cap],axis=1)))
+    if flux<=0 or not np.isfinite(flux): raise ValueError('zero discrete inlet profile flux')
+    return {'kind':'flow_rate','inlet_nodes':len(ids),'interface_rim_nodes':len(shared),
+            'unscaled_profile_integral_m2':flux,'max_interface_profile':float(max(by_node[shared],default=0.))}
+
+
 def prepare_fsi(bundle,spec,destination):
     from eonmesh.bundle import build,check
     from eonmesh.topology import audit_bundle
@@ -51,6 +113,7 @@ def prepare_fsi(bundle,spec,destination):
         dump_json(stage/'recipe.json',recipe)
         meshdir=stage/'mesh'; quality=build(stage/'recipe.json',meshdir)
         if check(meshdir)!=quality or not audit_bundle(meshdir)['strict_pass']: raise ValueError('downstream mesh verification failed')
+        inlet_check=check_flow_inlet(meshdir,physics['inlet'])
         cfg=json.loads((meshdir/'eonsim.json').read_text(encoding='utf-8'))
         # Keep the verified EONMesh directory immutable; solver inputs use
         # relative paths from the outer case file, output a separate directory.
@@ -62,7 +125,7 @@ def prepare_fsi(bundle,spec,destination):
         dump_json(stage/'case.yaml',cfg)
         dump_json(stage/'qualification.json',{'state':'PREPARED_NOT_SOLVED','anatomy_manifest_sha256':digest(Path(bundle)/'manifest.json'),
                   'input_spec':spec,'smoothing':smoothing,'remesh':remesh,'mesh_quality':quality,
-                  'case_sha256':digest(stage/'case.yaml'),'mesh_manifest_sha256':digest(meshdir/'manifest.json'),
+                  'inlet_check':inlet_check,'case_sha256':digest(stage/'case.yaml'),'mesh_manifest_sha256':digest(meshdir/'manifest.json'),
                   'scope':'explicit research handoff; no clinical validation'})
         if root.exists() or root.is_symlink(): raise FileExistsError(root)
         os.rename(stage,root)
