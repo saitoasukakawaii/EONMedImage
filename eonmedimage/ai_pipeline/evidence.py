@@ -18,7 +18,7 @@ def _versions():
         except PackageNotFoundError: pass
     return out
 
-def write_evidence(directory,reference,prediction,spec,*,ground_truth=None,min_dice=None,max_components=None,receipt=None,device="cpu",configuration=None,parent_evidence_sha256=None,edit_record=None):
+def write_evidence(directory,reference,prediction,spec,*,ground_truth=None,min_dice=None,max_components=None,receipt=None,device="cpu",configuration=None,parent_evidence_sha256=None,edit_record=None,auxiliary=None):
     """Store local research arrays, report and model contract; never upload."""
     root=Path(directory).absolute()
     if root.exists() or root.is_symlink(): raise FileExistsError(root)
@@ -37,6 +37,9 @@ def write_evidence(directory,reference,prediction,spec,*,ground_truth=None,min_d
         if configuration is not None:
             if not isinstance(configuration,dict): raise ValueError("model configuration must be a JSON object")
             dump_json(stage/"configuration.json",configuration)
+        if auxiliary is not None:
+            if not isinstance(auxiliary,dict): raise ValueError("auxiliary evidence must be a JSON object")
+            dump_json(stage/"auxiliary.json",auxiliary)
         if edit_record is not None:
             if receipt is None or not parent_evidence_sha256 or edit_record.get("after")!=report["prediction_sha256"]:
                 raise ValueError("edit record must bind reviewed output and parent evidence")
@@ -60,7 +63,7 @@ def check_evidence(directory):
         return json.loads((root/name).read_text(encoding="utf-8"))
     manifest=read("manifest.json")
     required={"input.npz","prediction.npz","report.json","run.json"}
-    optional={"ground_truth.npz","review.json","configuration.json","edit.json"}
+    optional={"ground_truth.npz","review.json","configuration.json","edit.json","auxiliary.json"}
     files=manifest["files"]
     if manifest.get("schema")!="eonmedimage.ai.evidence.v1" or not required<=set(files)<=required|optional or set(files)!={p.name for p in root.iterdir()}-{"manifest.json"}:
         raise ValueError("evidence file set mismatch")

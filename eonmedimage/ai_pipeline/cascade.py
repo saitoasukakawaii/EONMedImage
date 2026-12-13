@@ -6,6 +6,7 @@ silently repaired; border-touch flags trigger review.
 """
 import numpy as np
 from .contracts import aligned,fingerprint
+from .localization import roi_bounds
 from ..preprocessing import crop,resample_to,gaussian
 from ..core.image import Spatial
 
@@ -27,31 +28,16 @@ def coarse_image(image,coarse_spacing_mm,max_voxels):
     if image.kind!="intensity": raise ValueError("intensity image required")
     return _grid(image,coarse_spacing_mm,max_voxels,coarse=True)
 
-def predicted_roi(image,low,coarse,*,roi_labels,margin_mm,max_voxels,fine_spacing_mm=None,max_roi_fraction=1.):
+def predicted_roi(image,low,coarse,*,roi_labels,margin_mm,max_voxels,fine_spacing_mm=None,max_roi_fraction=1.,component_policy=None):
     """Single shared ROI implementation for development and test inference."""
-    if not np.isfinite(margin_mm) or margin_mm<0 or type(max_voxels)is not int or max_voxels<1:
-        raise ValueError("positive grid budget and nonnegative physical margin required")
-    if not roi_labels or len(set(roi_labels))!=len(roi_labels) or any(type(k)is not int or not 0<k<=2**32-1 for k in roi_labels):
-        raise ValueError("explicit positive ROI labels required")
-    coarse=aligned(low,coarse)
-    mask=np.isin(coarse.data,roi_labels)
-    if not mask.any(): raise ValueError("coarse model produced no ROI")
-    # Axis reductions avoid allocating three indices for every foreground voxel.
-    axes=[np.flatnonzero(mask.any(axis=tuple(j for j in range(3) if j!=i))) for i in range(3)]
-    first=np.array([a[0] for a in axes]); last=np.array([a[-1] for a in axes])
-    lo=np.maximum(0,np.floor(image.spatial.index(low.spatial.world(first))-margin_mm/image.spatial.spacing).astype(int))
-    hi=np.minimum(image.shape,np.ceil(image.spatial.index(low.spatial.world(last))+margin_mm/image.spatial.spacing).astype(int)+1)
-    if np.any(hi<=lo) or np.prod(hi-lo)>max_voxels: raise ValueError("fine ROI exceeds budget")
-    if not np.isfinite(max_roi_fraction) or not 0<max_roi_fraction<=1:
-        raise ValueError("valid maximum ROI fraction required")
-    if np.prod(hi-lo)/np.prod(image.shape)>max_roi_fraction:
-        raise ValueError("predicted ROI exceeds frozen field-of-view fraction")
+    lo,hi,_=roi_bounds(image,low,coarse,roi_labels=roi_labels,margin_mm=margin_mm,max_voxels=max_voxels,
+                        max_roi_fraction=max_roi_fraction,component_policy=component_policy)
     high=crop(image,lo,hi)
     fine=high if fine_spacing_mm is None else _grid(high,fine_spacing_mm,max_voxels)
     return lo,hi,high,fine
 
 def coarse_to_fine(image,coarse_predict,fine_predict,*,coarse_spacing_mm,roi_labels,
-                   output_labels,margin_mm,max_voxels=64_000_000,fine_spacing_mm=None,max_roi_fraction=1.):
+                   output_labels,margin_mm,max_voxels=64_000_000,fine_spacing_mm=None,max_roi_fraction=1.,component_policy=None):
     if image.kind!="intensity" or not callable(coarse_predict) or not callable(fine_predict):
         raise ValueError("intensity image and explicit predictors required")
     if not output_labels or len(set(output_labels))!=len(output_labels) or any(type(k)is not int or not 0<k<=2**32-1 for k in output_labels):
@@ -59,7 +45,7 @@ def coarse_to_fine(image,coarse_predict,fine_predict,*,coarse_spacing_mm,roi_lab
     low=coarse_image(image,coarse_spacing_mm,max_voxels)
     coarse=aligned(low,coarse_predict(low))
     lo,hi,high,fine_input=predicted_roi(image,low,coarse,roi_labels=roi_labels,margin_mm=margin_mm,
-                                       max_voxels=max_voxels,fine_spacing_mm=fine_spacing_mm,max_roi_fraction=max_roi_fraction)
+                                       max_voxels=max_voxels,fine_spacing_mm=fine_spacing_mm,max_roi_fraction=max_roi_fraction,component_policy=component_policy)
     fine=aligned(fine_input,fine_predict(fine_input))
     if not set(map(int,np.unique(fine.data)))<={0,*output_labels} or not fine.data.any():
         raise ValueError("fine output absent or outside declared vocabulary")

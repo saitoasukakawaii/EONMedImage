@@ -17,15 +17,18 @@ from .cascade import coarse_image,predicted_roi,coarse_to_fine
 from .patch_training import train_patches,export_patch_model,_read_epochs,_code_identity
 from .streaming import streaming_infer
 from .evidence import write_evidence,check_evidence
+from .localization import check_geometry
+from .roi_calibration import candidates,calibrate_roi
 
 def _sha(doc):
     return hashlib.sha256(json.dumps(doc,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
 
 def _policy(spec):
-    if not isinstance(spec,dict) or set(spec)!={"coarse","fine","roi","min_development_coverage","min_test_dice","max_host_bytes"}:
+    required={"coarse","fine","roi","min_development_coverage","min_test_dice","max_host_bytes"}
+    if not isinstance(spec,dict) or not required<=set(spec) or set(spec)-required-{"roi_candidates"}:
         raise ValueError("explicit two training configurations, ROI and frozen gates required")
     r=spec["roi"]
-    if not {"coarse_spacing_mm","fine_spacing_mm","margin_mm","max_voxels"}<=set(r) or set(r)-{"coarse_spacing_mm","fine_spacing_mm","margin_mm","max_voxels","max_roi_fraction"}:
+    if not {"coarse_spacing_mm","fine_spacing_mm","margin_mm","max_voxels"}<=set(r) or set(r)-{"coarse_spacing_mm","fine_spacing_mm","margin_mm","max_voxels","max_roi_fraction","component_policy"}:
         raise ValueError("explicit shared ROI geometry policy required")
     if not np.isfinite([spec["min_development_coverage"],spec["min_test_dice"]]).all() or not 0<spec["min_development_coverage"]<=1 or not 0<=spec["min_test_dice"]<=1:
         raise ValueError("invalid frozen coverage/Dice thresholds")
@@ -36,6 +39,7 @@ def _policy(spec):
         if set(cfg)!={"model","policy"} or cfg["model"]["classes"]!=n:
             raise ValueError("coarse foreground union and fine TL/FL training required")
         if cfg["policy"]["loss"].get("thin_ids"): raise ValueError("Graz has no thin-structure annotations")
+    if "roi_candidates" in spec: candidates(r,spec["roi_candidates"])
     return r
 
 def _freeze_config(root,name,cfg):
@@ -105,7 +109,7 @@ def prepare_fine(manifest,destination,roi,coarse_predict,*,coarse_asset_sha256,m
         low=coarse_image(image,roi["coarse_spacing_mm"],roi["max_voxels"])
         pred=coarse_predict(low) # no reference passed to predictor
         lo,hi,high,fine=predicted_roi(image,low,pred,roi_labels=[1],margin_mm=roi["margin_mm"],
-                   max_voxels=roi["max_voxels"],fine_spacing_mm=roi["fine_spacing_mm"],max_roi_fraction=roi.get("max_roi_fraction",1.))
+                   max_voxels=roi["max_voxels"],fine_spacing_mm=roi["fine_spacing_mm"],max_roi_fraction=roi.get("max_roi_fraction",1.),component_policy=roi.get("component_policy"))
         original=crop(ref,lo,hi); coverage={}
         for k in (1,2):
             total=int(np.count_nonzero(ref.data==k))
@@ -158,7 +162,7 @@ def train_cascade(manifest,specification,directory,*,device="cpu",reuse=False):
     root=Path(directory).absolute()
     contract={"schema":"eonmedimage.ai.cascade-study.v1","manifest_sha256":digest(manifest),
               "specification":spec,"device":device,
-              "implementation":{p.name:digest(p) for p in [Path(__file__),Path(__file__).with_name("cascade.py"),Path(__file__).with_name("streaming.py")]}}
+              "implementation":{p.name:digest(p) for p in [Path(__file__),Path(__file__).with_name("cascade.py"),Path(__file__).with_name("streaming.py"),Path(__file__).with_name("localization.py"),Path(__file__).with_name("roi_calibration.py")]}}
     if root.is_symlink(): raise ValueError("unsafe cascade directory")
     if root.exists():
         if not reuse or any(p.is_symlink() for p in root.iterdir()) or json.loads((root/"contract.json").read_text())!=contract:
@@ -175,6 +179,12 @@ def train_cascade(manifest,specification,directory,*,device="cpu",reuse=False):
         train_patches(cdev,cconfig,root/"coarse-run",device=device,resume=reuse)
         cmodel=_model_receipt(root,"coarse",cdev,cconfig,device)
         coarse=_predictor(root,"coarse",spec["coarse"],device,spec["max_host_bytes"],cmodel["asset_sha256"])
+        selection=None
+        if "roi_candidates" in spec:
+            selection=calibrate_roi(manifest,root/"roi-calibration",roi,spec["roi_candidates"],coarse,
+                                    coarse_asset_sha256=cmodel["asset_sha256"],min_coverage=spec["min_development_coverage"],reuse=reuse)
+            if not selection["passed"]: raise ValueError("no validation ROI candidate passed frozen coverage and size gates")
+            roi=selection["selected_policy"]
         fdev=prepare_fine(manifest,root/"fine-dev",roi,coarse,coarse_asset_sha256=cmodel["asset_sha256"],
                           min_coverage=spec["min_development_coverage"],reuse=reuse)
         fconfig=_freeze_config(root,"fine",spec["fine"])
@@ -182,6 +192,7 @@ def train_cascade(manifest,specification,directory,*,device="cpu",reuse=False):
         fmodel=_model_receipt(root,"fine",fdev,fconfig,device)
         result={"state":"TRAINED_NOT_HELD_OUT_QUALIFIED","contract_sha256":digest(root/"contract.json"),
                 "models":{"coarse":cmodel,"fine":fmodel},
+                "effective_roi":roi,"roi_selection_sha256":digest(root/"roi-calibration"/"selection.json") if selection is not None else None,
                 "scope":"development-only cascade; in-sample coarse training ROIs; no held-out scoring"}
         dump_json(root/"training-receipt.json",result); return result
     finally: lock.unlink(missing_ok=True)
@@ -206,6 +217,17 @@ def evaluate_cascade(manifest,directory,*,reuse=False):
         if _model_receipt(root,name,root/f"{name}-dev"/"dataset.json",root/f"{name}-train.json",contract["device"])!=receipt["models"][name]:
             raise ValueError("model receipt mismatch")
     identity={k:v["asset_sha256"] for k,v in receipt["models"].items()}
+    if "roi_candidates" in spec:
+        # Recompute selection from immutable cached validation predictions,
+        # never invoke a trained model or read test labels to choose policy.
+        cached_only=lambda v: (_ for _ in ()).throw(ValueError("missing frozen validation prediction"))
+        selection=calibrate_roi(manifest,root/"roi-calibration",roi,spec["roi_candidates"],cached_only,
+                               coarse_asset_sha256=identity["coarse"],min_coverage=spec["min_development_coverage"],reuse=True)
+        if not selection["passed"] or receipt["roi_selection_sha256"]!=digest(root/"roi-calibration"/"selection.json") or receipt["effective_roi"]!=selection["selected_policy"]:
+            raise ValueError("frozen validation ROI selection differs")
+        roi=selection["selected_policy"]
+    elif receipt.get("effective_roi")!=roi or receipt.get("roi_selection_sha256") is not None:
+        raise ValueError("fixed ROI policy differs")
     model=ModelSpec("cascade","coarse-fine-TLFL","1",_sha(identity),"CT_BODY",(1,2),(1,2))
     configuration={"models":identity,"roi":roi,"study_contract_sha256":digest(root/"contract.json")}
     dest=root/"test"; dest.mkdir(exist_ok=reuse)
@@ -221,8 +243,10 @@ def evaluate_cascade(manifest,directory,*,reuse=False):
                 if pack.exists():
                     if not reuse: raise FileExistsError(pack)
                     report=check_evidence(pack)
-                    geometry_path=dest/f"{c.id}-geometry.json"
-                    geometry=json.loads(geometry_path.read_text())
+                    geometry_path=pack/"auxiliary.json"
+                    geometry=json.loads(geometry_path.read_text())["geometry"]
+                    from ..io.volume import read_volume
+                    check_geometry(image,read_volume(pack/"prediction.npz","label"),geometry,max_roi_fraction=roi.get("max_roi_fraction",1.))
                     if geometry["prediction_sha256"]!=report["prediction_sha256"] or geometry["source_sha256"]!=report["input_sha256"]:
                         raise ValueError("cascade geometry receipt differs")
                     run=json.loads((pack/"run.json").read_text()); saved=json.loads((pack/"configuration.json").read_text())
@@ -231,9 +255,9 @@ def evaluate_cascade(manifest,directory,*,reuse=False):
                 else:
                     pred,geometry=coarse_to_fine(image,coarse,fine,roi_labels=[1],output_labels=[1,2],**roi)
                     write_evidence(pack,image,pred,model,ground_truth=ref,min_dice=spec["min_test_dice"],
-                                   device=contract["device"],configuration=configuration)
+                                   device=contract["device"],configuration=configuration,auxiliary={"geometry":geometry})
                     report=check_evidence(pack)
-                    dump_json(dest/f"{c.id}-geometry.json",geometry)
+                    check_geometry(image,pred,geometry,max_roi_fraction=roi.get("max_roi_fraction",1.))
                 # A crop flag is a structural warning, not a Dice substitute.
                 rows.append({"case":c.id,"passed":report["passed"] and not geometry["artificial_boundary_touches"],"metrics":report["metrics"],
                              "artificial_boundary_touches":geometry["artificial_boundary_touches"],
