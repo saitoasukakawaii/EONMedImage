@@ -30,3 +30,23 @@ def test_native_channel_scales():
     assert channel_floor('3d.node.1.physical.4')==1e-8
     assert channel_floor('3d.node.1.physical.7')==1e-5
     assert channel_floor('3d.node.1.solid_d.2')==1e-8
+
+
+def test_complete_source_bound_channel_schema(tmp_path):
+    import json
+    from active_cycle_audit import expected_channels,load_states
+    native={'network':[{'label':'b0001','M':2}]}
+    names=sorted(expected_channels(native,1))
+    f={'cycles':3,'phases':2,'period_s':.8}
+    path=tmp_path/'state_rank0.jsonl'
+    def write(ch):
+        rows=[{'rank':0,'ranks':1,'global_nodes':1,'channels':ch}]
+        rows.extend({'phase_index':i,'time_s':.8*(i/2),'values':[0.]*len(ch)} for i in range(1,7))
+        path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+    write(names)
+    x,names2,nodes=load_states(tmp_path,f,native,1)
+    assert x.shape==(6,len(names)) and nodes==1 and names2==names
+    write([n for n in names if n!='1d.b0001.flow.1'])
+    with pytest.raises(ValueError,match='incomplete'):load_states(tmp_path,f,native,1)
+    write(names)
+    with pytest.raises(ValueError,match='incomplete'):load_states(tmp_path,f,native,2)

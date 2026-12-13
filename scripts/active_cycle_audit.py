@@ -61,7 +61,27 @@ def phase_comparison(values,names,phases,relative,stable_required):
             'relative_tolerance':relative,'stable_comparisons_required':stable_required}
 
 
-def load_states(root,fixture):
+def expected_channels(native,global_nodes):
+    """Build the independent expected schema from the verified input.
+    This fixture is a single elastic chamber/ideal valve model; dynamic
+    leaflet and viscoelastic state require a separately versioned observer.
+    """
+    if type(global_nodes)!=int or global_nodes<1:raise ValueError('invalid expected native node count')
+    expected={f'3d.node.{gid}.physical.{k}' for gid in range(1,global_nodes+1) for k in range(10)}
+    expected|={f'3d.node.{gid}.solid_d.{k}' for gid in range(1,global_nodes+1) for k in range(3)}
+    expected|={f'0d.p.{i}' for i in range(5)}|{f'0d.v.{i}' for i in range(5)}|{f'0d.q.{i}' for i in range(4)}
+    expected|={f'junction.p.{i}' for i in range(3)}|{f'port.mean_q.{i}' for i in range(6)}|{'3d.rigid.0','3d.rigid.1'}
+    vessels=native['network']
+    if len(vessels)!=1:raise ValueError('active fixture expects one native 1D branch')
+    for v in vessels:
+        label=v['label'];m=v['M']
+        if not re.fullmatch(r'[A-Za-z0-9_-]+',label) or type(m)!=int or m<=0 or v.get('viscoelastic') or v.get('phi_visco'):
+            raise ValueError('unsupported active fixture native 1D observer')
+        expected|={f'1d.{label}.{kind}.{i}' for kind in ('area','flow') for i in range(m)}
+    return expected
+
+
+def load_states(root,fixture,native,expected_global_nodes):
     paths=sorted(root.glob('state_rank*.jsonl'))
     if not paths:raise ValueError('missing native phase files')
     expected=fixture['cycles']*fixture['phases']
@@ -87,13 +107,8 @@ def load_states(root,fixture):
             if row['phase_index']!=i or row['time_s']!=t or len(row['values'])!=len(channels):raise ValueError('misaligned accepted phase or channel count')
         blocks.append(np.array([r['values'] for r in rows],float));names+=channels
     if ranks!=set(range(len(paths))) or set(owner)!=set(range(1,global_nodes+1)):raise ValueError('incomplete owned-node coverage')
-    expected3={f'3d.node.{gid}.physical.{k}' for gid in owner for k in range(10)}
-    expected3|={f'3d.node.{gid}.solid_d.{k}' for gid in owner for k in range(3)}
-    if {x for x in names if x.startswith('3d.node.')}!=expected3:raise ValueError('incomplete physical or solid displacement state')
-    required={f'0d.p.{i}' for i in range(5)}|{f'0d.v.{i}' for i in range(5)}|{f'0d.q.{i}' for i in range(4)}
-    required|={f'junction.p.{i}' for i in range(3)}|{f'port.mean_q.{i}' for i in range(6)}|{'3d.rigid.0','3d.rigid.1'}
-    if not required<=set(names):raise ValueError('missing native 0D or coupling state')
-    if not any(x.startswith('1d.') and '.area.' in x for x in names) or not any(x.startswith('1d.') and '.flow.' in x for x in names):raise ValueError('missing native 1D state')
+    if global_nodes!=expected_global_nodes or set(names)!=expected_channels(native,expected_global_nodes):
+        raise ValueError('incomplete or extra native physical phase state compared with source mesh and 1D discretization')
     matrix=np.column_stack(blocks)
     if not np.isfinite(matrix).all():raise ValueError('nonfinite native phase state')
     return matrix,names,global_nodes
@@ -119,11 +134,14 @@ def audit(root,results,require_periodic=False):
         previous_end=row['t1'];target=T*(phase/phases)
         if previous_end>target:raise ValueError('accepted phase overshoot')
         for j,d in enumerate(('0D','1D','3D')):
-            for i,p in enumerate(row['domains'][d]['ports']):bins[2*j+i]+=p['inward_volume_m3']
+            for p in row['domains'][d]['ports']:bins[2*j+p['id']]+=p['inward_volume_m3']
         g=row['geometry']
+        if not math.isfinite(g['independent_volume_m3']):raise ValueError('nonfinite independent fluid inventory')
         max_inv=max(max_inv,abs(g['independent_volume_m3']-row['domains']['3D']['volume_after_m3']))
         if {p['tag'] for p in g['ports']}!=set(areas):raise ValueError('missing cap geometry')
         for p in g['ports']:
+            if not all(math.isfinite(p[k]) for k in ('area_m2','native_area_m2','independent_outward_flow_m3_s','native_outward_flow_m3_s','max_normal_displacement_m')) or p['area_m2']<=0:
+                raise ValueError('nonfinite or nonpositive current cap geometry')
             if p['max_normal_displacement_m']!=0. or abs(p['area_m2']-p['native_area_m2'])>1e-13:raise ValueError('independent moving cap mismatch')
             max_area=max(max_area,abs(p['area_m2']/areas[p['tag']]-1))
             max_flux=max(max_flux,abs(p['independent_outward_flow_m3_s']-p['native_outward_flow_m3_s']))
@@ -131,7 +149,15 @@ def audit(root,results,require_periodic=False):
             dt=target-T*((phase-1)/phases)
             phase_means.append(bins/dt);bins=np.zeros(6);phase+=1
     if phase!=n+1 or max_area<=1e-10 or max_flux>1e-12 or max_inv>1e-12:raise ValueError('incomplete phase integration or accepted-state geometry gate')
-    state,names,nodes=load_states(results,fixture)
+    # Independently derive the merged conforming node count from the original
+    # verified EONMesh domains; the evidence header is not its own oracle.
+    import meshio
+    fm=meshio.read(root/'ale/fluid.msh');sm=meshio.read(root/'ale/solid.msh')
+    ft=fm.get_cells_type('triangle');tags=fm.get_cell_data('gmsh:physical','triangle')
+    shared=len(np.unique(ft[tags==3]))
+    expected_nodes=len(fm.points)+len(sm.points)-shared
+    native=json.loads((root/'native/cardio1d.yaml').read_text())
+    state,names,nodes=load_states(results,fixture,native,expected_nodes)
     def channel(name):return state[:,names.index(name)]
     for j in range(6):
         if not np.allclose(channel(f'port.mean_q.{j}'),np.asarray(phase_means)[:,j],rtol=1e-10,atol=1e-14):
@@ -141,8 +167,17 @@ def audit(root,results,require_periodic=False):
     pressure=(1+p['active_to_passive_elastance_ratio']*a)*(channel('0d.v.2')-p['reference_volume_m3'])/p['compliance_m3_pa']
     law_error=float(np.max(abs(pressure-channel('0d.p.2'))))
     if law_error>1e-6 or np.max(a)<.99 or np.min(a)!=0.:raise ValueError('active native ventricular law or pulse not exercised')
-    for name in ('0d.q.2','0d.q.3'):
-        if np.min(channel(name))<-1e-13:raise ValueError('negative ideal-valve flow at accepted phases')
+    valve_reports={}
+    for name,qname,up,down,rkey in (
+        ('mitral','0d.q.2','0d.p.4','0d.p.2','mitral_resistance_pa_s_m3'),
+        ('aortic','0d.q.3','0d.p.2','0d.p.3','aortic_resistance_pa_s_m3')):
+        q=channel(qname);expected=np.maximum(channel(up)-channel(down),0.)/fixture[rkey]
+        err=float(np.max(abs(q-expected)))
+        if np.min(q)<-1e-13 or err>1e-10 or np.max(q)<=1e-12 or np.min(abs(q))>1e-12:
+            raise ValueError('ideal valve law or open/closed phase not exercised: '+name)
+        valve_reports[name]={'max_endpoint_law_error_m3_s':err,'max_forward_flow_m3_s':float(max(q)),
+                             'open_phases':int(np.count_nonzero(q>1e-12)),
+                             'closed_phases':int(np.count_nonzero(abs(q)<=1e-12))}
     for k in range(fixture['cycles']):
         rows=[x for x in raw if k*phases<x['phase_index']<=(k+1)*phases]
         vout=-math.fsum(x['domains']['0D']['ports'][0]['inward_volume_m3'] for x in rows)
@@ -155,7 +190,7 @@ def audit(root,results,require_periodic=False):
             'physical_scope':'low-pressure synthetic one-chamber circulation; no patient or temporal-order claim',
             'accepted_windows':len(raw),'rejected_attempts':sum(x['rejected'] for x in raw),
             'end_time_s':raw[-1]['t1'],'ledger':r,'owned_global_nodes':nodes,'cycle_transport':cycle_transport,
-            'ventricular_law_max_error_pa':law_error,'max_fractional_cap_area_change':max_area,
+            'ventricular_law_max_error_pa':law_error,'ideal_valve_endpoint_checks':valve_reports,'max_fractional_cap_area_change':max_area,
             'max_independent_flux_error_m3_s':max_flux,'max_independent_inventory_error_m3':max_inv,
             'same_partition_active_restart':True,'fixture_sha256':digest(root/'fixture.json'),
             'raw_ledger_sha256':digest(results/'ledger.jsonl'),
