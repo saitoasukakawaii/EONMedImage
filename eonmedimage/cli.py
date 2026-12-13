@@ -33,6 +33,8 @@ def main(argv=None):
     a=sub.add_parser('phantom'); a.add_argument('output'); a.add_argument('--taper',type=float,default=0.)
     a=sub.add_parser('dissection'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('dissection-phantom'); a.add_argument('output')
+    a=sub.add_parser('dissection-check'); a.add_argument('directory')
+    a=sub.add_parser('dissection-interfaces'); a.add_argument('directory'); a.add_argument('output')
     a=sub.add_parser('flow-import'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-plane'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
     args=p.parse_args(argv)
@@ -69,14 +71,28 @@ def main(argv=None):
             dest=Path(args.output); dest.mkdir(parents=True,exist_ok=False)
             image,mask=tube(taper=args.taper); write_volume(image,dest/'image.npz'); write_volume(mask,dest/'reference_mask.npz'); return 0
         if c in ('dissection','dissection-phantom'):
-            from .vascular.dissection import Dissection,Tear,phantom
+            from .vascular.dissection import Dissection,Tear,phantom,from_combined_lumen
             from .exchange.dissection import export_dissection
             if c=='dissection-phantom': anatomy=phantom()
             else:
                 spec=_json(args.spec); base=Path(args.spec).resolve().parent
                 def read(name): return read_volume(base/name,'mask')
-                anatomy=Dissection(read(spec['true_lumen']),read(spec['false_lumen']),read(spec['flap']),tuple(Tear(t['name'],read(t['path'])) for t in spec.get('tears',[])),read(spec['wall']) if 'wall' in spec else None,read(spec['thrombus']) if 'thrombus' in spec else None)
+                tl,fl,flap=(read(spec[k]) for k in ('true_lumen','false_lumen','flap'))
+                optional={k:read(spec[k]) for k in ('wall','thrombus') if k in spec}
+                if 'combined_lumen' in spec:
+                    if 'tears' in spec: raise ValueError('choose explicit tears or combined lumen, not both')
+                    anatomy=from_combined_lumen(tl,fl,flap,read(spec['combined_lumen']),**optional)
+                else:
+                    anatomy=Dissection(tl,fl,flap,tuple(Tear(t['name'],read(t['path'])) for t in spec.get('tears',[])),**optional)
             export_dissection(args.output,anatomy); return 0
+        if c=='dissection-check':
+            from .exchange.dissection import check_dissection
+            print(json.dumps(check_dissection(args.directory),indent=2)); return 0
+        if c=='dissection-interfaces':
+            from .exchange.dissection import load_dissection
+            from .vascular.interfaces import write_dissection_interfaces
+            meta=write_dissection_interfaces(load_dissection(args.directory),args.output)
+            print(json.dumps(meta,indent=2)); return 0
         if c=='flow-import':
             from .hemodynamics.flow import flow_from_components,write_flow
             spec=_json(args.spec); base=Path(args.spec).resolve().parent

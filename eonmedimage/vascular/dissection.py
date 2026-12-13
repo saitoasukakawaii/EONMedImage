@@ -98,3 +98,27 @@ def phantom():
     b=central&(np.abs(y)<=1)&(np.abs(z-8)<=1)
     def v(m): return ImageVolume(m,sp,'mask')
     return Dissection(v(lumen&(x<-.25)),v(lumen&(x>.25)),v(central&~a&~b),(Tear('proximal',v(a)),Tear('distal',v(b))),v(wall))
+
+
+def from_combined_lumen(true_lumen,false_lumen,flap,combined_lumen,*,wall=None,thrombus=None):
+    """Find candidate tears only in the residual of reviewed segmentation masks.
+
+    Every residual connected component must bridge both lumina. This is not
+    tear detection from raw CTA; no candidate is selected or discarded silently.
+    """
+    ref=true_lumen
+    for v in (ref,false_lumen,flap,combined_lumen):
+        if v.kind!='mask' or v.shape!=ref.shape or not v.spatial.same(ref.spatial):
+            raise ValueError('aligned binary lumen masks required')
+    tl,fl,full=(v.data.astype(bool) for v in (ref,false_lumen,combined_lumen))
+    if np.any(tl&fl) or np.any((tl|fl)&~full):
+        raise ValueError('disjoint lumina must be subsets of combined lumen')
+    residual=full&~(tl|fl)
+    if np.any(residual&flap.data.astype(bool)):
+        raise ValueError('candidate tear overlaps flap')
+    regions,n=ndi.label(residual,ndi.generate_binary_structure(3,1))
+    tears=tuple(Tear(f'candidate_{i:03d}',ref.with_data(regions==i,'mask')) for i in range(1,n+1))
+    result=Dissection(ref,false_lumen,flap,tears,wall,thrombus)
+    if not np.array_equal(result.fluid_mask().data,full):
+        raise ValueError('candidate tear reconstruction changed combined lumen')
+    return result
