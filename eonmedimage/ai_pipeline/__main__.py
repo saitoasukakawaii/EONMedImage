@@ -25,7 +25,58 @@ def main(argv=None):
     a=sub.add_parser("cohort"); a.add_argument("dataset"); a.add_argument("model_config"); a.add_argument("output")
     a.add_argument("--device",default="cpu"); a.add_argument("--min-dice",required=True,type=float); a.add_argument("--min-cases",type=int,default=1); a.add_argument("--min-reference-cases",type=int,default=1); a.add_argument("--reuse",action="store_true")
     a=sub.add_parser("export-nnunet"); a.add_argument("dataset"); a.add_argument("spec"); a.add_argument("output")
+    for cmd in ("import-graz","compare-aorta","train-nnunet","propose-vascular","qualify-fsi"):
+        a=sub.add_parser(cmd)
+        if cmd=="import-graz": a.add_argument("spec"); a.add_argument("output")
+        elif cmd in ("compare-aorta","train-nnunet"):
+            a.add_argument("dataset"); a.add_argument("spec"); a.add_argument("output")
+        elif cmd=="propose-vascular":
+            a.add_argument("labels"); a.add_argument("envelope"); a.add_argument("spec"); a.add_argument("output")
+        else:
+            a.add_argument("evidence"); a.add_argument("handoff"); a.add_argument("spec"); a.add_argument("output")
     args=p.parse_args(argv)
+    if args.command in ("import-graz","compare-aorta","train-nnunet","propose-vascular","qualify-fsi"):
+        config=json.loads(Path(args.spec).read_text(encoding="utf-8"))
+        if args.command=="import-graz":
+            from .graz import import_graz
+            import_graz(destination=args.output,**config); return 0
+        if args.command=="compare-aorta":
+            from .model_validation import compare_aorta
+            result=compare_aorta(args.dataset,destination=args.output,**config)
+            print(json.dumps({"passed":result["passed"],"cases":len(result["cases"]),"mean_dice":result["mean_dice"]})); return 0 if result["passed"] else 2
+        if args.command=="train-nnunet":
+            from .nnunet_training import train_nnunet
+            result=train_nnunet(args.dataset,args.output,**config)
+            print(json.dumps({"state":result["state"],"asset_sha256":result["asset_sha256"]})); return 0
+        if args.command=="propose-vascular":
+            from .vascular_proposals import thin_flap_candidates,tear_proposals,centerline_repair
+            from ..vascular.paths import VesselPath
+            from ..io.volume import write_volume
+            from ..exchange.bundle import dump_json
+            import os,tempfile
+            mode=config.pop("mode")
+            labels=read_volume(args.labels,"label"); envelope=read_volume(args.envelope,"mask")
+            if "paths" in config:
+                config["paths"]={int(k):VesselPath(v["points"],v["radii_mm"]) for k,v in config["paths"].items()}
+            if "path" in config:
+                v=config["path"]; config["path"]=VesselPath(v["points"],v.get("radii_mm"))
+            if mode=="flap": volume,report=thin_flap_candidates(labels,envelope,**config)
+            elif mode=="repair": volume,report=centerline_repair(labels,envelope,**config)
+            elif mode=="tear": volume=None; report=tear_proposals(labels,envelope,**config)
+            else: raise ValueError("unknown proposal mode")
+            dest=Path(args.output).absolute()
+            if dest.exists() or dest.is_symlink(): raise FileExistsError(dest)
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".eon-proposal-",dir=dest.parent) as d:
+                stage=Path(d)/"proposal"; stage.mkdir()
+                if volume is not None: write_volume(volume,stage/"candidate.npz")
+                dump_json(stage/"report.json",report)
+                if dest.exists() or dest.is_symlink(): raise FileExistsError(dest)
+                os.rename(stage,dest)
+            return 0
+        from .solver_qualification import qualify_fsi
+        result=qualify_fsi(args.evidence,args.handoff,destination=args.output,**config)
+        print(json.dumps({"state":result["state"]})); return 0 if result["audit"]["passed"] else 2
     if args.command=="export-labels":
         from .qualification import export_labels
         print(json.dumps({"labels":export_labels(args.evidence,args.reference,args.output)})); return 0

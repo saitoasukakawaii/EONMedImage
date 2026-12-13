@@ -16,7 +16,7 @@ def fingerprint(volume):
     h.update(json.dumps({"kind": volume.kind, "shape": a.shape, "dtype": a.dtype.str,
                          "spatial": volume.spatial.to_dict()}, sort_keys=True,
                         separators=(",", ":"), allow_nan=False).encode())
-    h.update(a.tobytes())
+    h.update(memoryview(a).cast("B"))
     return h.hexdigest()
 
 def inventory_digest(root):
@@ -104,3 +104,25 @@ class Registry:
         if not observed <= set(spec.labels) or not set(spec.required) <= observed or not observed:
             raise ValueError("empty prediction, unexpected labels or required labels missing")
         return out
+
+
+def numeric_image_fingerprint(volume,chunk_voxels=1_000_000):
+    """Dtype-independent numeric duplicate check, bounded conversion memory.
+
+    Convert numeric values to float64 in chunks. For image types with
+    integers above 2**53 the conversion can conflate distinct values;
+    conservatively reject such inputs instead of claiming exact identity.
+    """
+    if volume.kind!="intensity" or type(chunk_voxels)is not int or chunk_voxels<1:
+        raise ValueError("intensity volume and positive chunk size required")
+    h=hashlib.sha256()
+    h.update(json.dumps({"shape":volume.shape,"spatial":volume.spatial.to_dict()},sort_keys=True,separators=(",",":"),allow_nan=False).encode())
+    flat=np.ravel(volume.data,order="C")
+    for start in range(0,flat.size,chunk_voxels):
+        chunk=flat[start:start+chunk_voxels]
+        if chunk.dtype.kind in "ui" and np.any((chunk>2**53)|(chunk<-(2**53))):
+            raise ValueError("integer intensity exceeds exact float64 representation")
+        data=chunk.astype("<f8",copy=True)
+        data[data==0]=0.0
+        h.update(memoryview(data).cast("B"))
+    return h.hexdigest()
