@@ -1,0 +1,30 @@
+name: MEDIMG matched active study preparation
+on:
+  pull_request:
+    paths:
+      - 'scripts/active_matched_study.py'
+      - 'scripts/active_matched_review.py'
+      - 'scripts/active_mechanical_observer.py'
+      - 'tests/test_medimg_active_matched_study.py'
+      - '.github/workflows/medimg-matched-active-study.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  frozen-fixtures-and-observables:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh
+      - run: python -c 'import eonmesh, meshio'
+      - run: python -m pytest -q -rs tests/test_medimg_active_matched_study.py
