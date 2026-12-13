@@ -112,3 +112,8 @@ See docs/AI_RESEARCH_READINESS.md for explicit existing study stages.
 Missing data never passes. Verify stored native predictions and
 histories, not a scheduler exit or fabricated receipt. No inference,
 solver run, release publication or clinical approval through this audit.
+
+## Partial-label HPC development
+See docs/AI_PARTIAL_HPC.md for operator-approved cache, precision and
+single-node rank settings. Preserve frozen epochs and never assume CPU
+DDP tests establish CUDA throughput or clinical performance.
