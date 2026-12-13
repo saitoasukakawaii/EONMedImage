@@ -198,6 +198,8 @@ def evaluate_cascade(manifest,directory,*,reuse=False):
     cases=[c for c in load_manifest(manifest) if c.split=="test"]
     if not cases: raise ValueError("missing held-out groups")
     for name in ("coarse","fine"):
+        if not (root/f"{name}.pt").is_file() or not (root/f"{name}-model.json").is_file():
+            raise ValueError("missing frozen model publication")
         if _model_receipt(root,name,root/f"{name}-dev"/"dataset.json",root/f"{name}-train.json",contract["device"])!=receipt["models"][name]:
             raise ValueError("model receipt mismatch")
     identity={k:v["asset_sha256"] for k,v in receipt["models"].items()}
@@ -216,6 +218,10 @@ def evaluate_cascade(manifest,directory,*,reuse=False):
                 if pack.exists():
                     if not reuse: raise FileExistsError(pack)
                     report=check_evidence(pack)
+                    geometry_path=dest/f"{c.id}-geometry.json"
+                    geometry=json.loads(geometry_path.read_text())
+                    if geometry["prediction_sha256"]!=report["prediction_sha256"] or geometry["source_sha256"]!=report["input_sha256"]:
+                        raise ValueError("cascade geometry receipt differs")
                     run=json.loads((pack/"run.json").read_text()); saved=json.loads((pack/"configuration.json").read_text())
                     if run["model"]!=model.to_dict() or run["device_requested"]!=contract["device"] or saved!=configuration or report["input_sha256"]!=fingerprint(image) or report["ground_truth_sha256"]!=fingerprint(ref) or report["policy"]!={"min_dice":spec["min_test_dice"],"max_components":{}}:
                         raise ValueError("held-out pack identity differs")
@@ -224,8 +230,10 @@ def evaluate_cascade(manifest,directory,*,reuse=False):
                     write_evidence(pack,image,pred,model,ground_truth=ref,min_dice=spec["min_test_dice"],
                                    device=contract["device"],configuration=configuration)
                     report=check_evidence(pack)
+                    dump_json(dest/f"{c.id}-geometry.json",geometry)
                 # A crop flag is a structural warning, not a Dice substitute.
-                rows.append({"case":c.id,"passed":report["passed"],"metrics":report["metrics"],
+                rows.append({"case":c.id,"passed":report["passed"] and not geometry["artificial_boundary_touches"],"metrics":report["metrics"],
+                             "artificial_boundary_touches":geometry["artificial_boundary_touches"],
                              "evidence_sha256":digest(pack/"manifest.json")})
             except Exception as exc:
                 rows.append({"case":c.id,"passed":False,"error_type":type(exc).__name__})
