@@ -1,0 +1,22 @@
+name: AI dissection ensemble validation
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/dissection_ensemble.py'
+      - 'tests/test_ai_dissection_ensemble.py'
+      - '.github/workflows/ai-dissection-ensemble.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dissection-ensemble-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_dissection_ensemble.py

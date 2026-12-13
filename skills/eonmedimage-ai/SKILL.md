@@ -66,3 +66,9 @@ Use docs/AI_FOUNDATION_NATIVE.md only with explicitly provisioned
 trusted local weights, runtime, normalization, physical ROI and prompts.
 Do not manufacture clicks from reference labels or equate a native
 forward with pretrained accuracy or anatomy approval.
+
+## Independent model ensemble
+For operator-frozen compatible training runs and separate exhaustively
+annotated calibration and test cohorts, see docs/AI_DISSECTION_ENSEMBLE.md.
+Keep abstentions and failed cases; no test tuning or clinical confidence
+claim. Never upload data, weights, local reports or identities.
