@@ -26,7 +26,7 @@ def export_dissection(directory,anatomy):
         for i,t in enumerate(anatomy.tears,1):
             p=f'masks/tear_{i}.npz'; write_volume(t.mask,stage/p); tear_files.append({'name':t.name,'path':p})
         for k,s in anatomy.surfaces().items(): write_obj(s,stage/'geometry'/f'{k}.obj')
-        dump_json(stage/'anatomy.json',{'tear_files':tear_files,'report':anatomy.report(),'geometry_role':'visualization_only_not_conforming_FSI'})
+        dump_json(stage/'anatomy.json',{'tear_files':tear_files,'report':anatomy.report(),'geometry_role':'visualization_only_not_conforming_FSI',**({'allow_disconnected_false_lumen':True} if anatomy.allow_disconnected_false_lumen else {})})
         dump_json(stage/'spatial.json',anatomy.true_lumen.spatial.to_dict())
         dump_json(stage/'manifest.json',{'schema':'eonmedimage.dissection-research','version':1,'files':{p.relative_to(stage).as_posix():digest(p) for p in sorted(stage.rglob('*')) if p.is_file()}})
         check_dissection(stage)
@@ -79,7 +79,7 @@ def load_dissection(directory):
         expected.add(name); tears.append(Tear(item['name'],read(name)))
     if expected!=set(files): raise ValueError('unexpected or missing dissection files')
     d=Dissection(read('masks/true_lumen.npz'),read('masks/false_lumen.npz'),
-                 read('masks/flap.npz'),tuple(tears),**optional)
+                 read('masks/flap.npz'),tuple(tears),allow_disconnected_false_lumen=info.get('allow_disconnected_false_lumen',False),**optional)
     if not d.true_lumen.spatial.same(Spatial.from_dict(_read_json(root/'spatial.json'))):
         raise ValueError('dissection spatial metadata mismatch')
     if info.get('report')!=d.report(): raise ValueError('dissection anatomy report mismatch')

@@ -36,6 +36,7 @@ def main(argv=None):
     a=sub.add_parser('dissection-check'); a.add_argument('directory')
     a=sub.add_parser('dissection-interfaces'); a.add_argument('directory'); a.add_argument('output')
     a=sub.add_parser('dissection-tet'); a.add_argument('directory'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('dissection-plc'); a.add_argument('directory'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('reference-evaluate'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-import'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-plane'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
@@ -82,6 +83,7 @@ def main(argv=None):
                 def read(name): return read_volume(base/name,'mask')
                 tl,fl,flap=(read(spec[k]) for k in ('true_lumen','false_lumen','flap'))
                 optional={k:read(spec[k]) for k in ('wall','thrombus') if k in spec}
+                if 'allow_disconnected_false_lumen' in spec: optional['allow_disconnected_false_lumen']=spec['allow_disconnected_false_lumen']
                 if 'combined_lumen' in spec:
                     if 'tears' in spec: raise ValueError('choose explicit tears or combined lumen, not both')
                     anatomy=from_combined_lumen(tl,fl,flap,read(spec['combined_lumen']),**optional)
@@ -105,6 +107,16 @@ def main(argv=None):
             mesh,report=smooth_interfaces(mesh,**spec.get('smoothing',{'iterations':0}))
             export_tet_reference(mesh,spec['boundary_rules'],args.output)
             print(json.dumps(report,indent=2)); return 0
+        if c=='dissection-plc':
+            from .exchange.dissection import load_dissection
+            from .vascular.tetmesh import tetrahedralize
+            from .vascular.plc import smooth_joint,remesh_tetgen
+            spec=_json(args.spec)
+            if set(spec)-{'boundary_rules','smoothing','tetgen','max_voxels'}: raise ValueError('unknown PLC specification fields')
+            mesh=tetrahedralize(load_dissection(args.directory),max_voxels=spec.get('max_voxels',100000))
+            mesh,audit=smooth_joint(mesh,spec['boundary_rules'],**spec.get('smoothing',{}))
+            report=remesh_tetgen(mesh,spec['boundary_rules'],args.output,**spec.get('tetgen',{}))
+            print(json.dumps({'smoothing':audit,'remesh':report},indent=2)); return 0
         if c=='reference-evaluate':
             from .dataset_validation import evaluate
             with open(args.output,'x',encoding='utf-8') as f:

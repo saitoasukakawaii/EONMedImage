@@ -55,6 +55,7 @@ class LabelledTet:
 
 
 def tetrahedralize(anatomy,*,max_voxels=100_000):
+    if anatomy.report()['fluid_components']!=1: raise ValueError('isolated fluid components require explicit physics; cannot create a connected FSI case')
     volume,names,fluid,solid=dissection_labels(anatomy)
     if 5 in names: raise ValueError('thrombus requires an explicit additional material model')
     if not anatomy.tears or 4 not in names: raise ValueError('wall and at least one tear required for connected FSI reference')
