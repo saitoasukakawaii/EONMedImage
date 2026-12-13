@@ -64,11 +64,14 @@ def vmtk_paths(surface,source_ids,target_ids):
     ids=source_ids+target_ids
     if not source_ids or not target_ids or len(set(ids))!=len(ids) or any(type(i)!=int or i<0 or i>=len(surface.points) for i in ids): raise ValueError('valid distinct VMTK point IDs required')
     task=vmtkscripts.vmtkCenterlines(); task.Surface=to_vtk(surface); task.SeedSelectorName='idlist'; task.SourceIds=source_ids; task.TargetIds=target_ids; task.CheckNonManifold=1; task.Execute()
-    poly=task.Centerlines; arr=poly.GetPointData().GetArray('MaximumInscribedSphereRadius')
+    poly=task.Centerlines
+    if poly is None or not poly.GetNumberOfPoints(): raise ValueError('VMTK returned no centerline points')
+    arr=poly.GetPointData().GetArray('MaximumInscribedSphereRadius')
     if arr is None or not poly.GetNumberOfLines(): raise ValueError('VMTK returned no valid radius paths')
     pts=vtk_to_numpy(poly.GetPoints().GetData()); radii=vtk_to_numpy(arr)
     result=[]
+    if poly.GetNumberOfCells()!=poly.GetNumberOfLines(): raise ValueError('unexpected nonline VMTK cells')
     for i in range(poly.GetNumberOfCells()):
-        cell=poly.GetCell(i); seq=np.array([cell.GetPointId(j) for j in range(cell.GetNumberOfPoints())])
+        cell=poly.GetCell(i); seq=np.array([cell.GetPointId(j) for j in range(cell.GetNumberOfPoints())],dtype=np.int64)
         result.append(VesselPath(pts[seq],radii[seq]))
     return result
