@@ -41,3 +41,16 @@ sampling, rare-class balance, index budget and stale-index rejection,
 cache/non-cache patch identity, actual resumed optimization, and
 actual cached fine training with held-out files unavailable. It does
 not benchmark server disk throughput, peak GPU memory, or CTA accuracy.
+
+
+## CI scope and reuse
+
+The existing median-fine workflow keeps its synthetic CPU regressions
+for library changes. Its expensive public CTA job is automatic only
+when the pilot script, pinned data importer/study or statistical locator
+protocol changes relative to the PR base, or when an operator explicitly
+dispatches that workflow. An implementation-only change such as this
+cache refactor therefore runs the focused regression suite, not the
+same public experiment again. A skipped public job is not a new model
+accuracy result. If the sampling-equivalence tests fail or scientific
+behavior changes, explicitly schedule a fresh prospective comparison.
