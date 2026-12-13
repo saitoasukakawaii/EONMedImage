@@ -1,0 +1,49 @@
+name: AI 31-40 focused runtime
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/**'
+      - 'eonmedimage/nnunet_ext/**'
+      - 'tests/test_ai_next.py'
+      - '.github/workflows/ai-next.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ai-next-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  next-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[medical,test]'
+      - run: python -m pytest -q -rs tests/test_ai_next.py -k 'not nnunet_external_loss'
+      - run: python -m eonmedimage.ai_pipeline --help
+  nnunet-external-trainer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: MIC-DKFZ/nnUNet
+          ref: 3a1662f86bc873a0ade7d4dc2c28778ad71b89bf
+          path: upstream-nnunet
+          persist-credentials: false
+      - run: python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]' ./upstream-nnunet
+      - name: Verify external trainer discovery in real upstream runtime
+        run: |
+          export nnUNet_extTrainer="$PWD/eonmedimage/nnunet_ext"
+          export nnUNet_raw="$RUNNER_TEMP/raw" nnUNet_preprocessed="$RUNNER_TEMP/preprocessed" nnUNet_results="$RUNNER_TEMP/results"
+          python -c "from nnunetv2.utilities.find_objects import recursive_find_trainer_class_by_name as find; assert find('nnUNetTrainerEONTopology').__name__ == 'nnUNetTrainerEONTopology'"
+          python -m pytest -q tests/test_ai_next.py::test_nnunet_external_loss

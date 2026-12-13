@@ -34,7 +34,68 @@ def main(argv=None):
             a.add_argument("labels"); a.add_argument("envelope"); a.add_argument("spec"); a.add_argument("output")
         else:
             a.add_argument("evidence"); a.add_argument("handoff"); a.add_argument("spec"); a.add_argument("output")
+    a=sub.add_parser("probe-runtime"); a.add_argument("python"); a.add_argument("device"); a.add_argument("--packages",nargs="*",default=[])
+    a=sub.add_parser("qualify-model"); a.add_argument("input"); a.add_argument("spec"); a.add_argument("output")
+    a.add_argument("--device",default="cuda:0"); a.add_argument("--ground-truth"); a.add_argument("--min-dice",type=float)
+    a=sub.add_parser("import-graz40"); a.add_argument("spec"); a.add_argument("output"); a.add_argument("--reuse",action="store_true")
+    a=sub.add_parser("cascade"); a.add_argument("input"); a.add_argument("spec"); a.add_argument("output"); a.add_argument("--device",default="cpu")
+    a=sub.add_parser("evaluate-sites"); a.add_argument("dataset"); a.add_argument("site_spec"); a.add_argument("cohort")
+    a.add_argument("--min-groups",required=True,type=int); a.add_argument("--min-dice",required=True,type=float)
+    a=sub.add_parser("measure-tear"); a.add_argument("mask"); a.add_argument("spec"); a.add_argument("--approve",action="store_true")
+    a=sub.add_parser("qualify-patient-flow"); a.add_argument("evidence"); a.add_argument("handoff"); a.add_argument("execution"); a.add_argument("measurement"); a.add_argument("spec")
     args=p.parse_args(argv)
+    if args.command=="probe-runtime":
+        from .runtime import probe_runtime
+        print(json.dumps(probe_runtime(args.python,args.device,packages=args.packages))); return 0
+    if args.command=="qualify-model":
+        from .runtime import qualify_model
+        gt=read_volume(args.ground_truth,"label") if args.ground_truth else None
+        result=qualify_model(read_volume(args.input),args.spec,args.output,device=args.device,ground_truth=gt,min_dice=args.min_dice)
+        print(json.dumps({"state":result["state"]})); return 0 if result["passed"] else 2
+    if args.command=="import-graz40":
+        from .graz_cohort import import_full_graz
+        config=json.loads(Path(args.spec).read_text())
+        result=import_full_graz(destination=args.output,reuse=args.reuse,**config)
+        print(json.dumps({"passed":result["passed"],"complete_cases":result["complete_cases"]})); return 0 if result["passed"] else 2
+    if args.command=="cascade":
+        from .cascade import coarse_to_fine
+        from .contracts import fingerprint
+        from ..exchange.bundle import dump_json,digest
+        from ..io.volume import write_volume
+        import os,tempfile
+        doc=json.loads(Path(args.spec).read_text())
+        if set(doc)!={"coarse","fine","policy"}: raise ValueError("two explicit model configurations and policy required")
+        reg=default_registry(); src=read_volume(args.input)
+        coarse,fine=[json.loads(Path(doc[k]).read_text()) for k in ("coarse","fine")]
+        def call(volume,model):
+            return reg.run(volume,ModelSpec(**model["model"]),device=args.device,**model.get("config",{}))
+        pred,report=coarse_to_fine(src,lambda v:call(v,coarse),lambda v:call(v,fine),**doc["policy"])
+        dest=Path(args.output).absolute()
+        if dest.exists() or dest.is_symlink(): raise FileExistsError(dest)
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".eon-cascade-",dir=dest.parent) as d:
+            stage=Path(d)/"cascade"; stage.mkdir()
+            write_volume(pred,stage/"candidate.npz")
+            report["models"]={k:digest(doc[k]) for k in ("coarse","fine")}
+            dump_json(stage/"report.json",report)
+            if dest.exists() or dest.is_symlink(): raise FileExistsError(dest)
+            os.rename(stage,dest)
+        return 0
+    if args.command=="evaluate-sites":
+        from .generalization import evaluate_sites
+        result=evaluate_sites(args.dataset,args.site_spec,args.cohort,min_groups_per_stratum=args.min_groups,min_mean_dice=args.min_dice)
+        print(json.dumps(result,allow_nan=False)); return 0 if result["passed"] else 2
+    if args.command=="measure-tear":
+        from .tear_measure import measure_reviewed_tear
+        from ..vascular.contours import Frame
+        doc=json.loads(Path(args.spec).read_text())
+        frame=Frame(**doc.pop("frame"))
+        print(json.dumps(measure_reviewed_tear(read_volume(args.mask,"mask"),frame,approved=args.approve,**doc))); return 0
+    if args.command=="qualify-patient-flow":
+        from .patient_validation import qualify_patient_flow
+        doc=json.loads(Path(args.spec).read_text())
+        result=qualify_patient_flow(args.evidence,args.handoff,args.execution,args.measurement,**doc)
+        print(json.dumps(result,allow_nan=False)); return 0 if result["passed"] else 2
     if args.command in ("import-graz","compare-aorta","train-nnunet","propose-vascular","qualify-fsi"):
         config=json.loads(Path(args.spec).read_text(encoding="utf-8"))
         if args.command=="import-graz":
