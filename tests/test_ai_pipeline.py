@@ -141,3 +141,22 @@ def test_reviewed_cfd_handoff(tmp_path):
     handoff=json.loads((path/"ai_handoff.json").read_text())
     assert handoff["prediction_sha256"]==receipt["prediction_sha256"]
     assert "manifest.json" in handoff["downstream_files"]
+
+
+def test_review_existing_binds_original(tmp_path):
+    from eonmedimage.ai_pipeline.evidence import review_existing
+    from eonmedimage.exchange.bundle import digest
+    src,pred,spec=sample()
+    original=write_evidence(tmp_path/"original",src,pred,spec,configuration={"roi_size":[5,5,5]})
+    data=pred.data.copy(); data[1,1,1]=2
+    corrected=pred.with_data(data,"label")
+    reviewed=review_existing(original,corrected,tmp_path/"reviewed",approved=True)
+    assert check_evidence(reviewed)["passed"]
+    run=json.loads((reviewed/"run.json").read_text())
+    edit=json.loads((reviewed/"edit.json").read_text())
+    assert run["parent_evidence_sha256"]==digest(original/"manifest.json")
+    assert edit["changed_voxels"]==1 and edit["transitions"]==[{"from":1,"to":2,"voxels":1}]
+    assert json.loads((reviewed/"configuration.json").read_text())=={"roi_size":[5,5,5]}
+    assert not (original/"review.json").exists()
+    with pytest.raises(ValueError,match="explicit"):
+        review_existing(original,corrected,tmp_path/"unapproved",approved=False)

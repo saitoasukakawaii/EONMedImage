@@ -114,13 +114,20 @@ def totalsegmentator(volume,spec,*,device,weights_root,task,roi_subset=None,allo
     """
     if allow_network is not True:
         raise ValueError("TotalSegmentator may fetch assets; explicit network permission required")
-    import os
     from totalsegmentator.python_api import totalsegmentator as predict
+    from totalsegmentator.config import get_totalseg_dir,get_weights_dir
     if (task,spec.modality) not in (("total","CT_BODY"),("total_mr","MRI_BODY")):
         raise ValueError("explicit supported task/modality required")
     folder = _trusted_dir(weights_root,spec.asset_sha256)
-    if Path(os.environ.get("TOTALSEG_HOME_DIR","")).resolve() != folder.resolve():
-        raise ValueError("set TOTALSEG_HOME_DIR to the verified cache before starting Python")
+    if Path(get_weights_dir()).resolve() != folder.resolve():
+        raise ValueError("set TOTALSEG_WEIGHTS_PATH to the verified model weights directory")
+    # The upstream config includes mutable prediction counters and telemetry.
+    # It must NOT be included in the immutable model weights inventory.
+    config_path=Path(get_totalseg_dir())/"config.json"
+    if config_path.is_relative_to(folder) or config_path.resolve().is_relative_to(folder.resolve()):
+        raise ValueError("mutable runtime config must be outside immutable weights")
+    if not config_path.is_file() or json.loads(config_path.read_text(encoding="utf-8")).get("send_usage_stats") is not False:
+        raise ValueError("initialize TotalSegmentator locally and explicitly disable usage statistics before processing data")
     with tempfile.TemporaryDirectory(prefix="eon-ai-") as d:
         src,out = Path(d)/"image.nii.gz",Path(d)/"labels.nii.gz"
         write_volume(volume,src)

@@ -17,6 +17,7 @@ def main(argv=None):
     a=sub.add_parser("check"); a.add_argument("directory")
     a=sub.add_parser("review"); a.add_argument("input"); a.add_argument("prediction"); a.add_argument("spec"); a.add_argument("output")
     a.add_argument("--approve",action="store_true"); a.add_argument("--ground-truth"); a.add_argument("--min-dice",type=float)
+    a=sub.add_parser("review-existing"); a.add_argument("evidence"); a.add_argument("corrected"); a.add_argument("output"); a.add_argument("--approve",action="store_true")
     for name in ("prepare-cfd","prepare-fsi"):
         a=sub.add_parser(name); a.add_argument("evidence"); a.add_argument("handoff_spec"); a.add_argument("output")
     args=p.parse_args(argv)
@@ -24,6 +25,10 @@ def main(argv=None):
     if args.command=="check":
         result=check_evidence(args.directory)
         print(json.dumps(result,allow_nan=False)); return 0 if result["passed"] else 2
+    if args.command=="review-existing":
+        from .evidence import review_existing
+        path=review_existing(args.evidence,read_volume(args.corrected,"label"),args.output,approved=args.approve)
+        print(json.dumps({"passed":check_evidence(path)["passed"],"reviewed":True})); return 0
     if args.command in ("prepare-cfd","prepare-fsi"):
         from .anatomy import prepare_reviewed_cfd,prepare_reviewed_fsi
         doc=json.loads(Path(args.handoff_spec).read_text(encoding="utf-8"))
@@ -45,7 +50,7 @@ def main(argv=None):
     else:
         pred=read_volume(args.prediction,"label")
         receipt=review(src,pred,spec,approved=args.approve,ground_truth=gt,min_dice=args.min_dice)
-    path=write_evidence(args.output,src,pred,spec,ground_truth=gt,min_dice=args.min_dice,receipt=receipt,device=getattr(args,"device","not_recorded_review_only"))
+    path=write_evidence(args.output,src,pred,spec,ground_truth=gt,min_dice=args.min_dice,receipt=receipt,device=getattr(args,"device","not_recorded_review_only"),configuration=doc.get("config") if args.command=="predict" else None)
     result=check_evidence(path)
     print(json.dumps({"passed":result["passed"],"scope":result["validation_scope"],"reviewed":receipt is not None}))
     return 0 if result["passed"] else 2
