@@ -123,3 +123,8 @@ See docs/AI_CORAL_DISK.md. Keep target development patients separate
 from held-out evaluation, and use explicit local scratch budgets.
 Do not equate alignment loss or a memory estimate with clinical
 accuracy or measured speedup.
+
+## Joint thin-detail and instance development
+See docs/AI_JOINT_DETAIL.md for explicit ready candidate-derived ROIs
+and exhaustive untruncated tear supervision. Do not interpret
+unassigned instance voxels or proposal conflicts as reviewed anatomy.
