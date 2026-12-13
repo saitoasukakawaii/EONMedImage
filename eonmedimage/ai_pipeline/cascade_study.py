@@ -18,7 +18,7 @@ from .patch_training import train_patches,export_patch_model,_read_epochs,_code_
 from .streaming import streaming_infer
 from .evidence import write_evidence,check_evidence
 from .localization import check_geometry
-from .roi_calibration import candidates,calibrate_roi
+from .roi_calibration import candidates,calibrate_roi,reuse_validation_predictor
 
 def _sha(doc):
     return hashlib.sha256(json.dumps(doc,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
@@ -185,6 +185,7 @@ def train_cascade(manifest,specification,directory,*,device="cpu",reuse=False):
                                     coarse_asset_sha256=cmodel["asset_sha256"],min_coverage=spec["min_development_coverage"],reuse=reuse)
             if not selection["passed"]: raise ValueError("no validation ROI candidate passed frozen coverage and size gates")
             roi=selection["selected_policy"]
+            coarse=reuse_validation_predictor(root/"roi-calibration",cmodel["asset_sha256"],coarse)
         fdev=prepare_fine(manifest,root/"fine-dev",roi,coarse,coarse_asset_sha256=cmodel["asset_sha256"],
                           min_coverage=spec["min_development_coverage"],reuse=reuse)
         fconfig=_freeze_config(root,"fine",spec["fine"])

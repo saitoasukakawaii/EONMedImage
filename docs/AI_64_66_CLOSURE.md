@@ -75,3 +75,35 @@ is separate: Fortran links now, but strict static equilibrium fails on
 the inspected solver revision. Arterial area reconstruction and geometric
 source/pressure flux cancellation need independent well-balanced analysis.
 No numerical tolerance is relaxed here.
+
+
+## Validation-only localization calibration
+
+A coarse mask may contain distant false positives; taking the entire
+foreground bounding box can make the cascade effectively whole-volume.
+An optional component_policy (min_volume_mm3, max_components) ranks
+6-connected components by voxel count times physical voxel volume,
+retaining a deterministic subset. This is a heuristic, not anatomy.
+
+Optional roi_candidates is a prespecified list (up to 32) of overrides
+of only margin_mm and component_policy. All candidates retain the
+same coarse/fine grids, maximum ROI fraction and coverage threshold.
+Each validation image is inferred once; the selected policy is the
+smallest mean ROI fraction among candidates meeting both gates on
+every validation case. The original prediction is cached, hashed and
+reused in development preparation. Selection is replayed from cached
+validation predictions at final evaluation. If none pass, stop.
+
+The queued public follow-up experiment has not yet produced a receipt.
+Before it executes, freeze five candidate policies (original all-mask
+baseline, top 1/3 connected components with 1000 mm3 minimum at 15/25 mm
+margin). The 0.95 coverage and 0.65 FOV fraction gates are unchanged.
+Do not use pilot test cases 30/31 to choose the policy. The final eight
+prospective subjects remain untouched. No claim of improved Dice is
+made before an actual scored experiment.
+
+The final crop geometry is now stored within the hash-checked evidence
+pack. Recompute recorded bounds, actual ROI fraction, foreground outside
+the crop and artificial face touches independently. Missing/tampered
+geometry blocks qualification. No already accepted checkpoint or prior
+evaluation is silently migrated across these implementation changes.

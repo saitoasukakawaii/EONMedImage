@@ -44,6 +44,10 @@ def main():
              "fine":{"model":{"kind":"unet","classes":3,"channels":8,"depth":2},
                      "policy":{**common,"foreground_sampling":"class","loss":{"kind":"vascular","vessel_ids":[1,2],"topology_weight":.1,"iterations":2}}},
              "roi":{"coarse_spacing_mm":[6.,6.,6.],"fine_spacing_mm":[3.,3.,3.],"margin_mm":15.,"max_voxels":8_000_000,"max_roi_fraction":.65},
+             "roi_candidates":[{},{"component_policy":{"min_volume_mm3":1000.,"max_components":1}},
+                                {"component_policy":{"min_volume_mm3":1000.,"max_components":3}},
+                                {"margin_mm":25.,"component_policy":{"min_volume_mm3":1000.,"max_components":1}},
+                                {"margin_mm":25.,"component_policy":{"min_volume_mm3":1000.,"max_components":3}}],
              "min_development_coverage":.95,"min_test_dice":.8,"max_host_bytes":2_000_000_000}
         spec=root/"cascade.json"; dump_json(spec,cfg)
         run=root/"run"
@@ -56,13 +60,22 @@ def main():
         except ValueError as exc:
             message=str(exc)
             known=("coarse model produced no ROI","predicted ROI exceeds frozen field-of-view fraction",
-                   "predicted development ROI fails coverage gate","fine grid lost a required reference class")
+                   "predicted development ROI fails coverage gate","fine grid lost a required reference class",
+                   "no components satisfy frozen ROI policy","no validation ROI candidate passed frozen coverage and size gates")
             if not message.startswith(known): raise
             result.update({"state":"BLOCKED_COARSE_LOCALIZATION","accuracy_qualified":False,"reason":message})
         else:
             r=evaluate_cascade(manifest,run)
             result.update({"state":"EXECUTED","accuracy_qualified":r["passed"],
                            "cases":[{k:v for k,v in row.items() if k in ("passed","metrics","error_type","artificial_boundary_touches")} for row in r["cases"]]})
+        selection=run/"roi-calibration"/"selection.json"
+        if selection.exists():
+            r=json.loads(selection.read_text())
+            result["roi_selection"]={"passed":r["passed"],"selected_index":r["selected_index"],
+                "selected_policy":r["selected_policy"],
+                "candidates":[{"index":c["index"],"passed":c["passed"],"mean_roi_fraction":c["mean_roi_fraction"],
+                    "validation":[{k:v for k,v in row.items() if k in ("passed","coverage","roi_fraction","reason","selection")} for row in c["cases"]]}
+                    for c in r["candidates"]]}
         summary=run/"coarse-run"/"summary.json"
         if summary.exists(): result["coarse_training_history"]=json.loads(summary.read_text())["history"]
         dump_json(a.out,result); print(json.dumps(result,allow_nan=False),flush=True)

@@ -20,15 +20,19 @@ def candidates(base,options):
         # Candidates cannot alter resolution, max volume or the acceptance gate.
         if not np.isfinite(policy["margin_mm"]) or policy["margin_mm"]<0:
             raise ValueError("invalid margin")
+        cp=policy.get("component_policy")
+        if cp is not None:
+            if not isinstance(cp,dict) or set(cp)!={"min_volume_mm3","max_components"} or type(cp["min_volume_mm3"]) not in (int,float) or not np.isfinite(cp["min_volume_mm3"]) or cp["min_volume_mm3"]<0 or type(cp["max_components"]) is not int or cp["max_components"]<1:
+                raise ValueError("invalid candidate component policy")
         if policy in result: raise ValueError("duplicate ROI candidate")
         result.append(policy)
     return result
 
-def _case_predictions(manifest,root,policies,coarse_predict,asset,reuse):
+def _case_predictions(manifest,root,policies,coarse_predict,asset,reuse,min_coverage):
     val=[c for c in load_manifest(manifest,verify=False) if c.split=="validation"]
     if not val: raise ValueError("validation-only ROI calibration requires cases")
     contract={"schema":"eonmedimage.ai.roi-calibration.v1","dataset_sha256":digest(manifest),
-              "coarse_asset_sha256":asset,"policies":policies}
+              "coarse_asset_sha256":asset,"policies":policies,"min_coverage":min_coverage}
     if root.is_symlink(): raise ValueError("unsafe calibration directory")
     if root.exists():
         if not reuse or any(p.is_symlink() for p in root.iterdir()) or json.loads((root/"contract.json").read_text())!=contract:
@@ -73,7 +77,7 @@ def calibrate_roi(manifest,directory,base,options,coarse_predict,*,coarse_asset_
     root=Path(directory).absolute()
     policies=candidates(base,options)
     rows=[[] for p in policies]
-    for case,im,ref,low,pred in _case_predictions(manifest,root,policies,coarse_predict,coarse_asset_sha256,reuse):
+    for case,im,ref,low,pred in _case_predictions(manifest,root,policies,coarse_predict,coarse_asset_sha256,reuse,min_coverage):
         for i,policy in enumerate(policies):
             try:
                 lo,hi,diagnostic=roi_bounds(im,low,pred,roi_labels=[1],margin_mm=policy["margin_mm"],
@@ -103,3 +107,25 @@ def calibrate_roi(manifest,directory,base,options,coarse_predict,*,coarse_asset_
         if not reuse or json.loads(path.read_text())!=receipt: raise ValueError("ROI selection receipt differs")
     else: dump_json(path,receipt)
     return receipt
+
+
+def reuse_validation_predictor(directory,coarse_asset_sha256,fallback):
+    """Reuse the already checked validation prediction in fine-data creation."""
+    root=Path(directory); index={}
+    contract=json.loads((root/"contract.json").read_text())
+    if contract["coarse_asset_sha256"]!=coarse_asset_sha256: raise ValueError("cache model mismatch")
+    for pack in sorted(p for p in root.iterdir() if p.is_dir()):
+        if pack.is_symlink() or any(p.is_symlink() for p in pack.iterdir()): raise ValueError("unsafe validation cache")
+        row=json.loads((pack/"receipt.json").read_text())
+        if row["coarse_asset_sha256"]!=coarse_asset_sha256 or row["image_sha256"] in index:
+            raise ValueError("ambiguous validation prediction identity")
+        index[row["image_sha256"]]=(pack,row)
+    def predict(low):
+        entry=index.get(fingerprint(low))
+        if entry is None: return fallback(low)
+        pack,row=entry
+        if digest(pack/"prediction.npz")!=row["prediction_file_sha256"]: raise ValueError("validation prediction cache changed")
+        pred=aligned(low,read_volume(pack/"prediction.npz","label"))
+        if fingerprint(pred)!=row["prediction_sha256"]: raise ValueError("validation prediction identity changed")
+        return pred
+    return predict
