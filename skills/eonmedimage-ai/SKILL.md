@@ -89,3 +89,9 @@ or treat teacher confidence as reviewed anatomy.
 See docs/AI_SITE_GEOMETRY_LOSS.md. Keep failed case scores and
 patient-group coverage visible. Physical voxel proxy losses are not
 differentiable mesh reconstruction or clinical/solver qualification.
+
+## Resumable partial-label development training
+See docs/AI_PARTIAL_RESUME.md for explicit v2 policies, EMA and physical
+geometry objectives. Use only approved development patients and local
+resources. Preserve complete epochs and never steal locks; unknown
+structures and teacher confidence are not verified labels.

@@ -1,0 +1,23 @@
+name: AI resumable partial-label EMA training
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/partial_resume.py'
+      - 'tests/test_ai_partial_resume.py'
+      - '.github/workflows/ai-partial-resume.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  partial-resume-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_partial_resume.py
+      - run: python -m eonmedimage.ai_pipeline.partial_resume --help
