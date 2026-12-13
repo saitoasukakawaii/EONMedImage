@@ -1,0 +1,25 @@
+name: AI full-study execution contracts
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/graz_execution.py'
+      - 'eonmedimage/ai_pipeline/graz_study.py'
+      - 'eonmedimage/ai_pipeline/cohort.py'
+      - 'scripts/ai_graz_study.py'
+      - 'tests/test_ai_graz_execution.py'
+      - '.github/workflows/ai-full-study-execution.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-study-execution-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_graz_execution.py tests/test_ai_graz_study.py
+      - run: python -m eonmedimage.ai_pipeline.graz_execution --help
