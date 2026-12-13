@@ -1,0 +1,57 @@
+name: AI native nnU-Net checkpoint and training closure
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/nnunet_checkpoint.py'
+      - 'eonmedimage/ai_pipeline/nnunet_evaluation.py'
+      - 'eonmedimage/ai_pipeline/nnunet_training.py'
+      - 'eonmedimage/ai_pipeline/nnunet_resume.py'
+      - 'eonmedimage/ai_pipeline/graz_study.py'
+      - 'scripts/ai_nnunet_native_smoke.py'
+      - 'tests/test_ai_nnunet_checkpoint.py'
+      - '.github/workflows/ai-nnunet-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ai-nnunet-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-checkpoint-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_nnunet_checkpoint.py tests/test_ai_graz_study.py tests/test_ai_operations.py::test_nnunet_continuation_no_cold_restart
+  native-nnunet-train-infer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: MIC-DKFZ/nnUNet
+          ref: 3a1662f86bc873a0ade7d4dc2c28778ad71b89bf
+          path: upstream-nnunet
+          persist-credentials: false
+      - run: python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[medical,test]' ./upstream-nnunet
+      - run: python scripts/ai_nnunet_native_smoke.py --out native-nnunet-receipt.json
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+          nnUNet_def_n_proc: '1'
+          nnUNet_n_proc_DA: '0'
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: synthetic-native-nnunet-numeric-receipt
+          path: native-nnunet-receipt.json
+          retention-days: 30

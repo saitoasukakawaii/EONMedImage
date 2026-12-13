@@ -58,7 +58,7 @@ def resume_candidate(fold,expected_sha256,*,python=None):
         chosen=choices[0]
         # The older upstream continuation path may ignore a lone best
         # checkpoint; require its actual selection in this case too.
-        must_probe=chosen.stem=="checkpoint_best"
+        must_probe=chosen.stem=="checkpoint_best" or chosen.suffix==".safetensors"
     else:
         must_probe=True
     if must_probe:

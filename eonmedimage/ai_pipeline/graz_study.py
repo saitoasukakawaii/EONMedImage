@@ -51,7 +51,8 @@ def prepare_study(destination,*,python,preprocess_executable,train_executable,
         "preprocess_sha256":digest(executables[0]),"train_executable":str(executables[1]),
         "train_sha256":digest(executables[1]),"trainer_sha256":digest(ext),
         "loss_sha256":digest(Path(__file__).with_name("vascular_loss.py")),
-        "implementation_sha256":digest(__file__),"checkpoint_implementation_sha256":digest(Path(__file__).with_name("nnunet_checkpoint.py"))}
+        "implementation_sha256":digest(__file__),"checkpoint_implementation_sha256":digest(Path(__file__).with_name("nnunet_checkpoint.py")),
+        "evaluation_implementation_sha256":digest(Path(__file__).with_name("nnunet_evaluation.py"))}
     root=Path(destination).absolute()
     if root.is_symlink(): raise ValueError("unsafe study directory")
     if root.exists():
@@ -73,6 +74,8 @@ def _contract(root):
         if digest(path)!=c[key]: raise ValueError("study software changed")
     if c["checkpoint_implementation_sha256"]!=digest(Path(__file__).with_name("nnunet_checkpoint.py")):
         raise ValueError("checkpoint implementation changed")
+    if c["evaluation_implementation_sha256"]!=digest(Path(__file__).with_name("nnunet_evaluation.py")):
+        raise ValueError("evaluation implementation changed")
     if probe_runtime(c["python"],c["device"],packages=["nnunetv2","SimpleITK"])!=c["runtime"]:
         raise ValueError("study runtime identity changed")
     return root,c
@@ -212,7 +215,11 @@ def evaluate_study(directory,*,reuse=False):
     from .contracts import ModelSpec
     from .cohort import run_cohort
     from .experiments import compare_studies
+    from .nnunet_evaluation import RawNNUNetEvidenceBackend
+    import sys
     root,c=_contract(directory)
+    if not Path(sys.executable).samefile(c["python"]):
+        raise ValueError("evaluate with the frozen nnU-Net interpreter")
     data=json.loads((root/"data-receipt.json").read_text())
     manifest=root/"graz"/"dataset.json"
     if data["contract_sha256"]!=digest(root/"contract.json") or data["dataset_sha256"]!=digest(manifest):
@@ -241,7 +248,7 @@ def evaluate_study(directory,*,reuse=False):
                 if not reuse or json.loads(cfg.read_text())!=doc: raise ValueError("inference configuration changed")
             else: dump_json(cfg,doc)
             reports[name]=run_cohort(manifest,cfg,root/f"{name}-test",device=c["device"],
-                                    min_dice=c["min_dice"],min_cases=8,min_reference_cases=8,reuse=reuse)
+                                    min_dice=c["min_dice"],min_cases=8,min_reference_cases=8,reuse=reuse,registry=RawNNUNetEvidenceBackend())
         paired=compare_studies(manifest,root/f"{TRAINERS[0]}-test",
                                {"topology":root/f"{TRAINERS[1]}-test"},bootstrap_samples=2000,seed=19)
         result={"schema":"eonmedimage.ai.graz-study.result.v1",
