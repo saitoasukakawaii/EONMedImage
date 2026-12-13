@@ -30,8 +30,8 @@ def build_cache(manifest,destination,*,max_bytes):
             n=image.data.nbytes+ref.data.nbytes
             # Include NPY headers and per-case metadata in conservative allowance.
             if consumed+n+8192>max_bytes: raise ValueError("cache exceeds configured disk budget")
-            np.save(folder/"image.npy",image.data,allow_pickle=False)
-            np.save(folder/"label.npy",ref.data,allow_pickle=False)
+            np.save(folder/"image.npy",np.ascontiguousarray(image.data),allow_pickle=False)
+            np.save(folder/"label.npy",np.ascontiguousarray(ref.data),allow_pickle=False)
             rows[c.id]={"split":c.split,"group":c.group,"image_sha256":c.image_sha256,
                 "reference_sha256":c.reference_sha256,"shape":list(image.shape),"spatial":image.spatial.to_dict(),
                 "image_dtype":image.data.dtype.str,"label_dtype":ref.data.dtype.str,"numeric_sha256":key,
@@ -64,7 +64,7 @@ class CachedCase:
         self.numeric_sha256=row["numeric_sha256"]
         self.image=np.load(folder/"image.npy",mmap_mode="r",allow_pickle=False)
         self.label=np.load(folder/"label.npy",mmap_mode="r",allow_pickle=False)
-        if list(self.image.shape)!=row["shape"] or self.label.shape!=self.image.shape or self.image.dtype.str!=row["image_dtype"] or self.label.dtype.str!=row["label_dtype"]:
+        if not self.image.flags.c_contiguous or not self.label.flags.c_contiguous or list(self.image.shape)!=row["shape"] or self.label.shape!=self.image.shape or self.image.dtype.str!=row["image_dtype"] or self.label.dtype.str!=row["label_dtype"]:
             raise ValueError("cache shape/dtype mismatch")
     def patch(self,start,size):
         if len(start)!=3 or len(size)!=3 or any(type(i)is not int for i in (*start,*size)) or any(a<0 or n<1 or a+n>s for a,n,s in zip(start,size,self.image.shape)):

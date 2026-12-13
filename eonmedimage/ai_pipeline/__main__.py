@@ -84,12 +84,13 @@ def main(argv=None):
     if args.command=="rank-pool":
         from .active_learning import rank_pool
         doc=json.loads(Path(args.spec).read_text())
-        candidates=[]
-        for c in doc.pop("candidates"):
-            if set(c)!={"case","group","image","predictions","roi"}: raise ValueError("explicit unlabeled pool required")
-            candidates.append({**c,"image":read_volume(c["image"]),"roi":read_volume(c["roi"],"mask"),
-                               "predictions":[read_volume(p,"label") for p in c["predictions"]]})
-        print(json.dumps(rank_pool(args.dataset,candidates,**doc),allow_nan=False)); return 0
+        entries=doc.pop("candidates")
+        def candidates():
+            for c in entries:
+                if set(c)!={"case","group","image","predictions","roi"}: raise ValueError("explicit unlabeled pool required")
+                yield {**c,"image":read_volume(c["image"]),"roi":read_volume(c["roi"],"mask"),
+                       "predictions":[read_volume(p,"label") for p in c["predictions"]]}
+        print(json.dumps(rank_pool(args.dataset,candidates(),**doc),allow_nan=False)); return 0
     if args.command=="refine-uncertainty":
         from .mesh_uncertainty import refine_from_uncertainty
         print(json.dumps(refine_from_uncertainty(args.mesh,read_volume(args.uncertainty),args.output,reviewed=args.approve,**json.loads(Path(args.spec).read_text())),allow_nan=False)); return 0

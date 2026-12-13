@@ -120,3 +120,52 @@ def test_coupling_sign_and_workflow(tmp_path):
     assert audit_workflow(path,tmp_path/"run",reuse=True)==result
     doc["stages"]["seg"]["depends_on"]=["last"]; dump_json(path,doc)
     with pytest.raises(ValueError,match="cyclic"): audit_workflow(path,tmp_path/"other")
+
+
+def test_nnunet_continuation_no_cold_restart(tmp_path,monkeypatch):
+    from eonmedimage.ai_pipeline.nnunet_resume import continue_nnunet
+    from eonmedimage.ai_pipeline.contracts import inventory_digest
+    import eonmedimage.ai_pipeline.nnunet_resume as mod
+    manifest,_=dataset(tmp_path)
+    root=tmp_path/"run"; raw=root/"export"; pre=root/"preprocessed"/"Dataset101_Test"
+    model=root/"results/Dataset101_Test/nnUNetTrainer__nnUNetPlans__3d_fullres"
+    fold=model/"fold_0"
+    for p in (raw,pre,fold): p.mkdir(parents=True)
+    dump_json(raw/"receipt.json",{"dataset_manifest_sha256":digest(manifest)})
+    for p in (raw,pre): dump_json(p/"splits_final.json",[{"train":["Case_0"],"val":["Case_1"]}])
+    latest=fold/"checkpoint_latest.pth"; latest.write_bytes(b"local checkpoint fixture")
+    exe=tmp_path/"trainer"; exe.write_text("test double")
+    called=[]
+    def run(argv,**kwargs):
+        called.append(argv)
+        assert "-c" in argv and argv[0]==str(exe) and kwargs["env"]["nnUNet_preprocessed"]==str(root/"preprocessed")
+        (fold/"checkpoint_final.pth").write_bytes(b"fixture final checkpoint")
+    monkeypatch.setattr(mod.subprocess,"run",run)
+    kw=dict(dataset_id=101,name="Test",trainer="nnUNetTrainer",train_executable=exe,
+        checkpoint_sha256=digest(latest),preprocessed_sha256=inventory_digest(pre),fold_sha256=digest(pre/"splits_final.json"),device="cpu",approved=True)
+    with pytest.raises(ValueError,match="digest"): continue_nnunet(manifest,root,**{**kw,"checkpoint_sha256":"0"*64})
+    assert not called
+    r=continue_nnunet(manifest,root,**kw)
+    assert r["state"]=="TRAINED_NOT_HELD_OUT_QUALIFIED" and len(called)==1
+    assert continue_nnunet(manifest,root,**kw)["reused"] and len(called)==1
+
+def test_fsi_batch_reuses_and_rejects_changed_contract(tmp_path,monkeypatch):
+    import eonmedimage.ai_pipeline.fsi_batch as mod
+    exe=tmp_path/"solver"; exe.write_bytes(b"test-double")
+    h=tmp_path/"handoff"; h.mkdir(); (h/"ai_handoff.json").write_text("{}")
+    e=tmp_path/"evidence"; e.mkdir()
+    calls=[]
+    monkeypatch.setattr(mod,"check_handoff",lambda *args:{"scope":"PREPARED_NOT_SOLVED","source_manifest_sha256":"a"*64})
+    def qualify(ev,ha,solver,destination,**kw):
+        calls.append(str(destination)); destination.mkdir(); return {"audit":{"passed":True}}
+    def read(entry,gates):
+        assert Path(entry["execution"]).is_dir()
+        return {"solver":digest(exe),"history_sha256":"b"*64,"metrics":{"volume":1.}}
+    monkeypatch.setattr(mod,"qualify_fsi",qualify); monkeypatch.setattr(mod,"_read_case",read)
+    cases={"baseline":{"evidence":str(e),"handoff":str(h)}}; gates={"max_mass_m3_s":1e-11,"max_inlet_error_m3_s":1e-11,"max_residual":1e-7}
+    dest=tmp_path/"batch"; kw=dict(executable=exe,solver_sha256=digest(exe),gates=gates)
+    assert mod.run_fsi_batch(cases,dest,**kw)["passed"] and len(calls)==1
+    r=mod.run_fsi_batch(cases,dest,reuse=True,**kw)
+    assert r["cases"]["baseline"]["reused"] and len(calls)==1
+    (h/"ai_handoff.json").write_text("changed")
+    with pytest.raises(ValueError,match="contract"): mod.run_fsi_batch(cases,dest,reuse=True,**kw)
