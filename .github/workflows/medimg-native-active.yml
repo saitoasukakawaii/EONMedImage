@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/active_cycle_multiscale.py'
       - 'scripts/active_cycle_audit.py'
+      - 'scripts/active_cycle_resume.py'
+      - 'tests/test_medimg_active_resume.py'
       - 'scripts/native_active_multiscale/**'
       - 'tests/test_medimg_active_cycle.py'
       - '.github/workflows/medimg-native-active.yml'
@@ -54,7 +56,7 @@ jobs:
           sudo apt-get install -y gfortran libeigen3-dev libfftw3-dev
           python -m pip install . ./upstream-eonmesh
       - run: python -m pip install '.[test]'
-      - run: python -m pytest -q tests/test_medimg_active_cycle.py
+      - run: python -m pytest -q tests/test_medimg_active_cycle.py tests/test_medimg_active_resume.py
       - run: python scripts/active_cycle_multiscale.py active-evidence --cycles 3 --phases 128
       - name: Apply exact reviewed native overlays
         run: |
@@ -91,7 +93,11 @@ jobs:
             -DEONSIM_ENABLE_OPENMP=OFF -DEONSIM_ENABLE_ELEMENT_SIMD=OFF
           cmake --build build-native-active --target medimg-native-active-multiscale --parallel 2
           ldd build-native-active/medimg-native-active-multiscale | tee active-evidence/runtime-linkage.txt
-          mpiexec -n 1 build-native-active/medimg-native-active-multiscale active-evidence active-evidence/rank1
+          for end in 128 256 384; do
+            python scripts/active_cycle_resume.py run active-evidence active-work build-native-active/medimg-native-active-multiscale --ranks 1 --end-phase "$end" --mpiexec "$CONDA_PREFIX/bin/mpiexec"
+            python scripts/active_cycle_resume.py status active-evidence active-work
+          done
+          python scripts/active_cycle_resume.py assemble active-evidence active-work active-evidence/rank1
       - name: Independent active full-cycle and periodic-state audit
         run: python scripts/active_cycle_audit.py active-evidence active-evidence/rank1
       - uses: actions/upload-artifact@v4
@@ -109,3 +115,8 @@ jobs:
             active-evidence/rank*/active-receipt.json
             active-evidence/rank*/state_rank*.jsonl
             active-evidence/rank*/replay.ok
+            active-evidence/rank*/journal-source.json
+            active-work/identity.json
+            active-work/segments/*/receipt.json
+            active-work/segments/*/native-segment.json
+            active-work/segments/*/runner.log

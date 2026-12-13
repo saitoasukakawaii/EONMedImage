@@ -158,8 +158,23 @@ struct PhaseWriter {
     }
 };
 int main(int argc,char** argv){
-    if(argc!=3)return 2;
+    // The original two-argument mode is unchanged. Segmented mode keeps
+    // the partition and immutable native generations in one shared workspace.
+    if(argc!=3&&argc!=7)return 2;
+    const bool segmented=argc==7;
     const fs::path root=fs::absolute(argv[1]),result=fs::absolute(argv[2]);
+    const fs::path workspace=segmented?fs::absolute(argv[3]):result;
+    int first=0,last=-1;
+    fs::path previous;
+    try{
+        if(segmented){
+            auto phase=[](const char* value){std::size_t n=0;const std::string x(value);int v=std::stoi(x,&n);
+                if(n!=x.size()||v<0)throw std::invalid_argument("invalid phase index");return v;};
+            first=phase(argv[4]);last=phase(argv[5]);
+            if(std::string(argv[6])!="-")previous=fs::absolute(argv[6]);
+            if(last<=first||(first==0)!=previous.empty())throw std::invalid_argument("invalid segment/resume interval");
+        }
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 2;}
     if(PetscInitialize(&argc,&argv,nullptr,nullptr))return 2;
     MPI_Comm comm=PETSC_COMM_WORLD;int rank=0,size=0,status=0;
     MPI_Comm_rank(comm,&rank);MPI_Comm_size(comm,&size);
@@ -181,23 +196,50 @@ int main(int argc,char** argv){
         int ready=1;
         if(rank==0)try{
             if(!fs::create_directory(result))throw std::runtime_error("refuse overwrite native output");
-            auto mesh=eonsim::read_fsi_domains(cfg.mesh,cfg.fsi.domains);
-            eonsim::prepare_partitions(mesh,size,result/"partition");
+            if(!fs::is_directory(workspace))throw std::runtime_error("missing shared workspace");
+            const auto partition=workspace/"partition";
+            if(!fs::exists(partition)){
+                if(first!=0)throw std::runtime_error("missing accepted partition");
+                auto mesh=eonsim::read_fsi_domains(cfg.mesh,cfg.fsi.domains);
+                eonsim::prepare_partitions(mesh,size,partition);
+            }else if(!segmented||!fs::is_directory(partition))throw std::runtime_error("invalid existing partition");
         }catch(const std::exception& e){std::cerr<<e.what()<<'\n';ready=0;}
         MPI_Bcast(&ready,1,MPI_INT,0,comm);require(ready==1,"partition creation failed");
-        auto mesh=std::make_shared<const eonsim::MeshPartition>(eonsim::read_partition(result/"partition",rank,size));
+        auto mesh=std::make_shared<const eonsim::MeshPartition>(eonsim::read_partition(workspace/"partition",rank,size));
         const double period=f["period_s"].as<double>();
         const int phases=f["phases"].as<int>(),cycles=f["cycles"].as<int>();
         const double max0=f["max_0d_substep_s"].as<double>();
         require(period==.8&&phases>=64&&phases<=512&&cycles>=3&&cycles<=12&&max0>0,"explicit bounded active-cycle schedule");
         const int steps=phases*cycles;
+        if(last<0)last=steps;
+        require(first>=0&&first<last&&last<=steps,"segment outside reviewed fixture horizon");
         std::vector<std::unique_ptr<Model>> models;
         models.push_back(std::make_unique<Cardio0DAdapter>(zero_config(f),std::vector<std::string>{"upstream","downstream"},max0));
         models.push_back(std::make_unique<Cardio1DAdapter>(std::move(one),.5));
-        models.push_back(std::make_unique<EonSimFsiAdapter>(comm,mesh,cfg,std::vector<int>{1,2},result/"trials"));
+        models.push_back(std::make_unique<EonSimFsiAdapter>(comm,mesh,cfg,std::vector<int>{1,2},workspace/"trials"));
         Coupler c(std::move(models),{{"0D_to_1D",{{0,0},{1,0}},.5},
                                    {"1D_to_3D",{{1,1},{2,0}},.5},
                                    {"3D_to_0D",{{2,1},{0,1}},.25}});
+        if(first){
+            // Check bytes are readable everywhere before entering the native
+            // collective restore. The Python journal binds their SHA-256.
+            std::string payload;int read_ok=1,all_read=0;
+            try{std::ifstream in(previous,std::ios::binary);
+                if(!in)throw std::runtime_error("cannot read outer checkpoint");
+                std::ostringstream ss;ss<<in.rdbuf();payload=ss.str();
+                if(payload.empty()||in.bad())throw std::runtime_error("invalid outer checkpoint bytes");
+            }catch(const std::exception& e){std::cerr<<e.what()<<'\n';read_ok=0;}
+            MPI_Allreduce(&read_ok,&all_read,1,MPI_INT,MPI_MIN,comm);require(all_read==1,"collective resume read");
+            unsigned long long bytes=rank==0?payload.size():0;
+            MPI_Bcast(&bytes,1,MPI_UNSIGNED_LONG_LONG,0,comm);
+            require(bytes>0&&bytes<=static_cast<unsigned long long>(std::numeric_limits<int>::max()),"outer checkpoint size");
+            std::string shared=payload;shared.resize(static_cast<std::size_t>(bytes));
+            MPI_Bcast(shared.data(),static_cast<int>(bytes),MPI_CHAR,0,comm);
+            int equal=payload==shared,all_equal=0;
+            MPI_Allreduce(&equal,&all_equal,1,MPI_INT,MPI_MIN,comm);require(all_equal==1,"checkpoint differs across ranks");
+            std::istringstream in(payload);c.load_checkpoint(in);
+            require(c.time_s()==period*(static_cast<double>(first)/phases),"checkpoint not at requested accepted phase");
+        }
         Options o;o.pressure_scale_pa=1.;o.flow_scale_m3_s=1e-7;o.abs_flow_tol=1e-10;
         o.rel_flow_tol=1e-8;o.fd_relative_step=1e-3;o.parallel_models=1;
         std::ofstream out;
@@ -209,14 +251,14 @@ int main(int argc,char** argv){
         catch(const std::exception& e){std::cerr<<"phase setup: "<<e.what()<<'\n';local_ok=0;}
         MPI_Allreduce(&local_ok,&all_ok,1,MPI_INT,MPI_MIN,comm);require(all_ok==1,"collective phase writer setup");
         std::size_t accepted=0,rejected=0;
-        for(int k=0;k<steps;++k){
+        for(int k=first;k<last;++k){
             const double start=c.time_s(),target=period*(static_cast<double>(k+1)/phases);
             require(target>start,"unrepresentable indexed phase endpoint");
-            if(rank==0 && k%phases==0){const auto space=fs::space(result);if(space.available<(1ull<<30))ready=0;}
+            if(rank==0 && (k==first||k%phases==0)){std::error_code ec;const auto space=fs::space(workspace,ec);if(ec||space.available<(1ull<<30))ready=0;}
             MPI_Bcast(&ready,1,MPI_INT,0,comm);require(ready==1,"native scratch disk budget");
             Vector volumes(6,0.);
             while(c.time_s()<target){
-            require(++accepted<=static_cast<std::size_t>(steps)*16,"bounded accepted step budget");
+            require(++accepted<=static_cast<std::size_t>(last-first)*16,"bounded segment accepted step budget");
             const double t=c.time_s(),h=target-t;
             const double v0=volume0(dynamic_cast<const Cardio0DAdapter&>(c.model(0)));
             const double v1=dynamic_cast<const Cardio1DAdapter&>(c.model(1)).network().volume();
@@ -277,6 +319,25 @@ int main(int argc,char** argv){
             catch(const std::exception& e){std::cerr<<"phase sample: "<<e.what()<<'\n';local_ok=0;}
             MPI_Allreduce(&local_ok,&all_ok,1,MPI_INT,MPI_MIN,comm);require(all_ok==1,"collective phase observation");
             if(rank==0&&(k+1)%phases==0)std::cout<<"ACTIVE_CYCLE_COMPLETE "<<(k+1)/phases<<" time="<<c.time_s()<<" accepted="<<accepted<<" rejected="<<rejected<<std::endl;
+        }
+        if(segmented){
+            require(c.time_s()==period*(static_cast<double>(last)/phases),"segment accepted endpoint");
+            // Publication is not complete until the outer checkpoint, raw
+            // evidence and native generation have been hashed by the journal.
+            if(rank==0)try{
+                out.close();require(bool(out),"segment ledger close");
+                std::ofstream cp(result/"checkpoint.txt",std::ios::binary);
+                c.save_checkpoint(cp);cp.close();require(bool(cp),"outer checkpoint close");
+                const auto& b=dynamic_cast<const EonSimFsiAdapter&>(c.model(2));
+                const auto gen=b.checkpoint_directory().lexically_relative(fs::canonical(workspace));
+                require(!gen.empty()&&!gen.is_absolute(),"accepted generation not in workspace");
+                std::ofstream meta(result/"native-segment.json");
+                meta<<std::setprecision(17)<<"{\"first_phase\":"<<first<<",\"last_phase\":"<<last
+                    <<",\"time_s\":"<<c.time_s()<<",\"accepted_windows\":"<<accepted<<",\"rejected_attempts\":"<<rejected
+                    <<",\"native_generation\":"<<std::quoted(gen.generic_string())<<"}\n";
+                meta.close();require(bool(meta),"segment metadata close");
+            }catch(const std::exception& e){std::cerr<<"segment close: "<<e.what()<<'\n';ready=0;}
+            MPI_Bcast(&ready,1,MPI_INT,0,comm);require(ready==1,"collective segment publication preparation");
         }
     }catch(const std::exception& e){std::cerr<<"rank "<<rank<<": "<<e.what()<<'\n';status=1;}
     int code=0;MPI_Allreduce(&status,&code,1,MPI_INT,MPI_MAX,comm);PetscFinalize();return code;
