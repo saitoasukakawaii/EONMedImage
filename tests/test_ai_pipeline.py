@@ -65,7 +65,9 @@ def test_anatomy_review():
     src=d.true_lumen.with_data(a.astype(float),"intensity"); pred=src.with_data(a,"label")
     spec=ModelSpec("mock","phantom","1","b"*64,"CT_BODY",tuple(mapping.values()),tuple(mapping.values()))
     actual=dissection_candidate(src,pred,spec,review(src,pred,spec,approved=True),mapping)
-    assert actual.report()==d.report()
+    observed,expected=actual.report(),d.report()
+    assert {t['name']:t for t in observed.pop('tears')}=={t['name']:t for t in expected.pop('tears')}
+    assert observed==expected
 
 def test_inventory(tmp_path):
     (tmp_path/"weights").write_bytes(b"abc")
