@@ -181,8 +181,10 @@ def _fine_publication(root,dev,config,spec,device,*,reuse,verify_only=False):
         os.rename(tmp,asset)
     dump_json(receipt,record); return record
 
-def train_box_cascade(manifest,localizer,specification,directory,*,device="cpu",reuse=False):
+def train_box_cascade(manifest,localizer,specification,directory,*,device="cpu",reuse=False,max_epochs_this_run=None):
     spec=json.loads(Path(specification).read_text()); _spec(spec)
+    if max_epochs_this_run is not None and (type(max_epochs_this_run)is not int or max_epochs_this_run<1):
+        raise ValueError("positive bounded epoch count required")
     device=resolve_device(device); locator=_check_localizer(manifest,localizer,spec["strategy"])
     root=Path(directory).absolute()
     contract={"schema":"eonmedimage.ai.box-cascade.v1","dataset_sha256":digest(manifest),
@@ -197,7 +199,12 @@ def train_box_cascade(manifest,localizer,specification,directory,*,device="cpu",
     try:
         dev=_prepare_fine(manifest,root/"fine-dev",locator,spec,reuse=reuse)
         config=_fine_config(root,dev,spec,reuse=reuse)
-        train_patches(dev,config,root/"fine-run",device=device,resume=reuse)
+        progress=train_patches(dev,config,root/"fine-run",device=device,resume=reuse,max_epochs_this_run=max_epochs_this_run)
+        if progress["state"]!="TRAINED_NOT_HELD_OUT_QUALIFIED":
+            if (root/"training-receipt.json").exists(): raise ValueError("partial training conflicts with published model")
+            return {"state":"CHECKPOINTED","completed_epochs":progress["completed_epochs"],
+                    "target_epochs":progress["target_epochs"],"training_contract_sha256":progress["contract_sha256"],
+                    "scope":"fine optimization incomplete; no model selection or held-out inference"}
         record=_fine_publication(root,dev,config,spec,device,reuse=reuse)
         result={"state":"TRAINED_NOT_HELD_OUT_QUALIFIED","contract_sha256":digest(root/"contract.json"),
                 "fine_data_receipt_sha256":digest(dev.parent/"receipt.json"),"fine_model":record,
