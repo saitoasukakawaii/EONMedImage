@@ -51,7 +51,7 @@ def map_patch(series,points_m,faces,*,fixed_nodes=(),target_outward_m3_s=None,ma
               'scope':'P1 patch flux; not a divergence-free volume projection'}
 
 
-def export_patch(meshdir,tag,series,path,*,target_outward_m3_s=None,max_correction_m_s=.2):
+def export_patch(meshdir,tag,series,path,*,target_outward_m3_s=None,max_correction_m_s=.2,registration_receipt=None):
     from eonmesh.bundle import check
     from ..exchange.bundle import digest
     import json,io,meshio
@@ -68,6 +68,11 @@ def export_patch(meshdir,tag,series,path,*,target_outward_m3_s=None,max_correcti
     report.update({'schema':'eonmedimage.p1-boundary-velocity','version':1,'tag':tag,
                    'mesh_sha256':digest(root/'fluid.msh'),'coordinate_system':'LPS','units':'SI',
                    'native_solver_arbitrary_nodal_input_qualified':False})
+    if registration_receipt is not None:
+        if not isinstance(registration_receipt,dict): raise ValueError('registration receipt must be a dictionary')
+        # Serialize before creating output; reject non-finite provenance.
+        json.dumps(registration_receipt,allow_nan=False)
+        report['registration_receipt']=registration_receipt
     with Path(path).open('xb') as out:
         np.savez_compressed(out,node_ids_1based=nodes+1,points_m=mesh.points[nodes],triangles=local,
                             times_s=series.times_s,velocity_m_s=values,metadata_json=np.array(json.dumps(report,allow_nan=False)))
