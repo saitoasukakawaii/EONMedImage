@@ -80,7 +80,7 @@ def export_bundle(directory,surface,ports,*,max_volume_mm3=1.,tolerance_mm=1.,pr
         if provenance is not None and (not isinstance(provenance,list) or any(not isinstance(x,str) or x not in {'threshold','region_grow','level_set','marching_cubes','plane_clip','contour_loft','synthetic'} for x in provenance)): raise ValueError('provenance must use approved operation identifiers')
         dump_json(stage/'provenance.json',{'software':'EONMedImage','version':__version__,'operations':provenance or [],'privacy':'local research data; no claim of patient anonymization'})
         dump_json(stage/'quality.json',q); dump_json(stage/'eonmesh.json',cfg)
-        manifest={'schema':'eonmedimage.medical-geometry-bundle','version':1,'files':{str(p.relative_to(stage)):digest(p) for p in sorted(stage.rglob('*')) if p.is_file()}}
+        manifest={'schema':'eonmedimage.medical-geometry-bundle','version':1,'files':{p.relative_to(stage).as_posix():digest(p) for p in sorted(stage.rglob('*')) if p.is_file()}}
         dump_json(stage/'manifest.json',manifest); check_bundle(stage)
         if root.exists(): raise FileExistsError(root)
         os.rename(stage,root)
@@ -95,7 +95,7 @@ def check_bundle(directory):
     files=manifest['files']; required={'geometry/lumen.obj','spatial.json','anatomy.json','provenance.json','quality.json','eonmesh.json'}
     if not required<=files.keys(): raise ValueError('incomplete bundle')
     if any(p.is_symlink() for p in root.rglob('*')): raise ValueError('bundle contains symlink')
-    present={str(p.relative_to(root)) for p in root.rglob('*') if p.is_file()}-{'manifest.json'}
+    present={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}-{'manifest.json'}
     if set(files)!=present: raise ValueError('manifest file set differs from bundle contents')
     for name,expected in files.items():
         relative=Path(name); p=root/relative

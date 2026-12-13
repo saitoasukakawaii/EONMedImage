@@ -5,4 +5,4 @@ SKIPPED [1] tests/test_advanced.py:85: could not import 'SimpleITK': No module n
 SKIPPED [1] tests/test_eonmesh_integration.py:12: requires pinned EONMesh and TetGen/libigl
 SKIPPED [2] tests/test_medical_io.py:9: could not import 'SimpleITK': No module named 'SimpleITK'
 SKIPPED [1] tests/test_medical_io.py:17: could not import 'pydicom': No module named 'pydicom'
-25 passed, 6 skipped in 2.77s
+25 passed, 6 skipped in 3.19s

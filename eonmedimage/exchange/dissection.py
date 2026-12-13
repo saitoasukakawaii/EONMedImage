@@ -26,7 +26,7 @@ def export_dissection(directory,anatomy):
         for k,s in anatomy.surfaces().items(): write_obj(s,stage/'geometry'/f'{k}.obj')
         dump_json(stage/'anatomy.json',{'tear_files':tear_files,'report':anatomy.report(),'geometry_role':'visualization_only_not_conforming_FSI'})
         dump_json(stage/'spatial.json',anatomy.true_lumen.spatial.to_dict())
-        dump_json(stage/'manifest.json',{'schema':'eonmedimage.dissection-research','version':1,'files':{str(p.relative_to(stage)):digest(p) for p in sorted(stage.rglob('*')) if p.is_file()}})
+        dump_json(stage/'manifest.json',{'schema':'eonmedimage.dissection-research','version':1,'files':{p.relative_to(stage).as_posix():digest(p) for p in sorted(stage.rglob('*')) if p.is_file()}})
         if root.exists(): raise FileExistsError(root)
         os.rename(stage,root)
     finally:

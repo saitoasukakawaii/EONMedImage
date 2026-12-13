@@ -58,6 +58,8 @@ def test_bundle_integrity_and_port_semantics(tmp_path):
     ports=[{'name':'inlet','tag':1,'center_mm':[0,0,-5]},{'name':'outlet','tag':100,'center_mm':[0,0,5]}]
     d=export_bundle(tmp_path/'case',s,ports,tolerance_mm=.1,wall_thickness_mm=.2)
     manifest=check_bundle(d); assert len(manifest['files'])==6
+    assert 'geometry/lumen.obj' in manifest['files']
+    assert all('\\' not in name for name in manifest['files'])
     with pytest.raises(FileExistsError): export_bundle(d,s,ports)
     with pytest.raises(ValueError): export_bundle(tmp_path/'bad',s,[ports[0],{**ports[1],'center_mm':[0,0,-5]}])
     assert not (tmp_path/'bad').exists()

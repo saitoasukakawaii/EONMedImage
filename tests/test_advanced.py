@@ -115,5 +115,7 @@ def test_dissection_export_cli(tmp_path):
     import json
     d=tmp_path/'d'; assert main(['dissection-phantom',str(d)])==0
     m=json.loads((d/'manifest.json').read_text()); assert m['schema']=='eonmedimage.dissection-research'; assert 'eonmesh.json' not in m['files']
+    assert 'masks/true_lumen.npz' in m['files']
+    assert all('\\' not in name for name in m['files'])
     assert all(digest(d/p)==sha for p,sha in m['files'].items())
     a=json.loads((d/'anatomy.json').read_text()); assert a['geometry_role']=='visualization_only_not_conforming_FSI'; assert len(a['tear_files'])==2

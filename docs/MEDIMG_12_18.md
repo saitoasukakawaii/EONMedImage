@@ -10,7 +10,7 @@ Research-only development baseline, not clinical software. MEDIMG-01–11 are pr
 | 15 | Explicit VENC/radian calibration, user-specified alias correction, background phase estimate, signed PC-MRI integration and SI waveform | Vendor DICOM encoding, automated unwrapping, independent real PC-MRI validation |
 | 16 | Fixed-to-moving affine sampling, optional SimpleITK rigid/B-spline, displacement samples; calibrated 4D flow NPZ and oriented planes | Real MRI registration, deformation Jacobian, vendor 4D flow ingestion and measured wall-motion validation |
 | 17 | Local MONAI sliding-window and nnU-Net v2 predictor adapters | Actual model weights, trained model acceptance, license and dataset validation |
-| 18 | Synthetic end-to-end segmentation and bundle tests, Dice/IoU/HD95/ASSD, explicit downstream CI | Actual EONMesh volume generation, EONSim FSI with reviewed boundary conditions, public reference CTA with allowed license |
+| 18 | Synthetic end-to-end segmentation and bundle tests, Dice/IoU/HD95/ASSD, explicit downstream CI | Repeat EONMesh qualification for later changes, EONSim FSI with reviewed boundary conditions, public reference CTA with allowed license |
 
 ## Equations and conventions
 
@@ -33,3 +33,7 @@ Do not commit any patient data, raw headers, real geometry, logs or checkpoints 
 `dissection` takes a JSON object with relative `true_lumen`, `false_lumen`, `flap` binary image paths, optional `wall` and `thrombus`, and `tears` as a list of `{name,path}`. All labels must align and be exclusive. `dissection-phantom` generates the analytic labels. Output has a distinct checksum manifest; no solver-ready configuration is emitted.
 
 `flow-import` takes `frames` (one list of three relative scalar volume paths per phase), `times_s`, explicit `basis` (LPS/RAS/image_axes) and `velocity_units` (m/s, cm/s or mm/s). It converts only calibrated components. `flow-plane` takes the resulting NPZ and JSON with `origin_mm`, orthonormal `u`, `v`, `normal`, regular `u_mm`, `v_mm` sample axes, and `mask_npy` relative path to a boolean 2D mask. Output CSV has columns `time_s,flow_m3_s`. No mesh boundary application is implied; verify signs and time convention before solver use.
+
+## CI evidence and cross-platform correction
+
+The initial v0.2.0 commit `ef5e809032964cd7c04d94006b991430794ebe9e` was tested by GitHub Actions run [49095719807](https://github.com/saitoasukakawaii/EONMedImage/actions/runs/49095719807). Linux core (Python 3.10/3.12), medical/geometry (27 passed, 2 skipped), MONAI synthetic adapter (1 passed), and pinned EONMesh integration (1 passed) succeeded. Both Windows core jobs failed on the same bundle manifest path separator defect. Manifest keys now use POSIX relative paths on every platform; tests explicitly check portable paths in both bundle schemas. Later commit results must be assessed separately. This evidence establishes synthetic EONMesh volume generation at the pinned revision, not EONSim FSI or patient-specific validation.
