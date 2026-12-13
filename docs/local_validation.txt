@@ -1,0 +1,19 @@
+Python 3.13.5
+numpy==2.3.5
+scipy==1.17.0
+scikit-image==0.26.0
+vtk==9.6.2
+pytest==9.0.2
+SimpleITK: not installed
+pydicom: not installed
+vmtk: not installed
+meshio: not installed
+.......s.........sss                                                     [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_eonmesh_integration.py:12: requires pinned EONMesh and TetGen/libigl
+SKIPPED [2] tests/test_medical_io.py:9: could not import 'SimpleITK': No module named 'SimpleITK'
+SKIPPED [1] tests/test_medical_io.py:17: could not import 'pydicom': No module named 'pydicom'
+16 passed, 4 skipped in 1.51s
+Installed CLI from outside repository: phantom -> threshold -> plane clip -> bundle -> check: PASS.
+Synthetic tube port centres [0,0,-10] and [0,0,10] mm; measured areas 79.125 mm² each; analytical circle area 78.539816 mm²; relative area difference +0.745%; both planarity errors 0 mm.
+The first tapered loft test assumed port IDs were ordered by z. This assumption conflicted with the EONMesh lexicographic centre ordering. The test now identifies the ports by physical z coordinate rather than changing the actual export ordering.

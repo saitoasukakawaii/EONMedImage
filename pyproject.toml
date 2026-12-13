@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eonmedimage"
+version = "0.2.0"
+description = "Headless medical image and vascular geometry processing for research"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24,<3", "scipy>=1.10,<2", "scikit-image>=0.22,<1"]
+
+[project.optional-dependencies]
+medical = ["SimpleITK>=2.3,<3", "pydicom>=3,<4"]
+geometry = ["vtk>=9.2,<10"]
+ai = ["torch>=2.2", "monai>=1.3,<2"]
+nnunet = ["nnunetv2>=2.5,<3", "SimpleITK>=2.3,<3"]
+all = ["eonmedimage[medical,geometry]"]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+eonmedimage = "eonmedimage.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["eonmedimage*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

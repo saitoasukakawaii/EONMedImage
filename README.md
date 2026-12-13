@@ -1,3 +1,69 @@
-# EONMedImage
+# EONMedImage 0.2.0 — MEDIMG-01–18
 
-Research-only medical image processing and vascular geometry. Patient data must not be committed to this repository.
+Independent, headless medical image processing and patient-specific vascular geometry for research. **Not a clinical diagnostic or treatment-planning device.** No Slicer, MITK, PETSc, GUI or solver dependency in the core. This is the first development baseline; optional backends and actual downstream meshing must pass their own validation gates before release.
+
+## Installation
+
+Python 3.10+; CI targets Python 3.10/3.12 on Linux and Windows, with a full Linux dependency job. Use a fresh virtual environment.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows PowerShell: .venv/Scripts/Activate.ps1
+python -m pip install '.[all,test]'
+python -m pytest -q -rs
+eonmedimage --help
+```
+
+`pip install .` installs NumPy/SciPy/scikit-image; `.[medical]` adds SimpleITK (ITK/GDCM backend) and pydicom; `.[geometry]` adds VTK. VMTK is an optional externally managed backend: see [backends](docs/backends.md). No automatic algorithm fallback is used for explicit VMTK requests. The package does not choose a license for the owner; review the upstream and project licenses before redistribution.
+
+## End-to-end synthetic workflow
+
+Run from the repository root (requires VTK for clipping):
+
+```bash
+eonmedimage phantom output/phantom
+eonmedimage inspect output/phantom/image.npz
+eonmedimage segment output/phantom/image.npz output/mask.npz --low 200 --high 400
+eonmedimage paths output/mask.npz output/paths.json --source 0 0 -10 --target 0 0 10
+eonmedimage openings output/mask.npz examples/tube_ports.json
+eonmedimage bundle output/mask.npz examples/tube_ports.json output/bundle
+eonmedimage check output/bundle
+```
+
+The bundle holds `geometry/lumen.obj` (and optional `lumen.vtp`), `anatomy.json`, `spatial.json`, `quality.json`, `provenance.json`, `eonmesh.json` and `manifest.json`. The surface is trimmed with user-specified LPS/mm planes; the user must explicitly identify the inlet and each outlet. Closed surfaces are NOT converted automatically into physiological inlet/outlet models. A CFD recipe is exported by default; optional wall extrusion is a user-specified assumption, not a measured wall. EONMesh performs meshing, SI conversion, detailed manifold/self-intersection checks and interface validation.
+
+In a separate environment containing EONMesh at the validated contract revision (see [exchange](docs/exchange.md)):
+
+```bash
+eonmesh inspect output/bundle/geometry/lumen.obj --units mm
+eonmesh build output/bundle/eonmesh.json -o output/mesh
+eonmesh check output/mesh
+```
+
+## Medical formats (local data only)
+
+```bash
+eonmedimage dicom-list /controlled-storage/series
+eonmedimage dicom-import /controlled-storage/series output/volume.nrrd --series-uid YOUR_LOCAL_SERIES_UID
+eonmedimage resample output/volume.nrrd output/resampled.nrrd --spacing 0.5 0.5 0.5
+eonmedimage segment output/resampled.nrrd output/mask.nrrd --low 150 --high 600 --seed 10 20 30
+```
+
+Thresholds and seeds above are examples, not validated clinical settings. NIfTI, NRRD and MHA use SimpleITK. Classic single-frame CT/MR DICOM series are sorted by physical position and checked for geometry, spacing and scalar intensity consistency. Enhanced/multi-frame, tilted/sheared, irregular stacks and nonlinear modality mappings are rejected. Compressed pixel data depend on installed pydicom decoders. Original DICOM metadata are not carried into derived volumes. This **does not establish anonymization**: voxels, embedded annotations and anatomy may remain identifying. Keep DICOM, derived medical geometry, series UIDs, and logs in controlled storage. Do not upload patient data into GitHub.
+
+## Development scope
+
+See [architecture](docs/architecture.md), [MEDIMG-01–11 evidence](docs/MEDIMG_01_11.md), [exchange contract](docs/exchange.md), and [backend requirements](docs/backends.md). The original baseline excludes the later experimental capabilities described below.
+
+## MEDIMG-12–18 experimental additions
+
+See [validation and remaining gates](docs/MEDIMG_12_18.md). The Slicer bridge is in `extensions/slicer`. Python APIs support explicitly labelled dissection and tears, thickness provenance, PC-MRI phase calibration and flow quadrature, LPS vector flow planes, affine resampling and optional SimpleITK registration, and opt-in local MONAI/nnU-Net inference. No trained clinical model, automated tear identification, measured wall guarantee, conforming patient-specific FSI mesh, or clinical validation is supplied. No automatic patient data upload or weight download.
+
+```bash
+eonmedimage dissection-phantom output/dissection
+eonmedimage dissection local_label_spec.json output/patient_anatomy
+eonmedimage flow-import local_flow_spec.json output/calibrated_flow.npz
+eonmedimage flow-plane output/calibrated_flow.npz local_plane_spec.json output/waveform.csv
+```
+
+Dissection output is a separate visualization/anatomy bundle, not an EONMesh recipe or conforming FSI mesh. Flow specs are described in the MEDIMG-12–18 document.
