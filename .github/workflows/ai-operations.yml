@@ -1,0 +1,41 @@
+name: AI 51-60 operations qualification
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/**'
+      - 'tests/test_ai_operations.py'
+      - 'scripts/ai_ddp_smoke.py'
+      - '.github/workflows/ai-operations.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ai-operations-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  operations-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[medical,test]'
+      - run: python -m pytest -q -rs tests/test_ai_operations.py
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+      - run: python -m eonmedimage.ai_pipeline --help
+  ddp-gloo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install .
+      - run: python -m torch.distributed.run --standalone --nproc_per_node=2 scripts/ai_ddp_smoke.py

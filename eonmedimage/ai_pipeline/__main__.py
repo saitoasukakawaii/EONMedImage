@@ -57,7 +57,57 @@ def main(argv=None):
     a=sub.add_parser("prepare-multiscale"); a.add_argument("evidence"); a.add_argument("spec"); a.add_argument("output")
     a=sub.add_parser("check-multiscale"); a.add_argument("evidence"); a.add_argument("directory")
     a=sub.add_parser("audit-release"); a.add_argument("spec")
+    a=sub.add_parser("register-slurm"); a.add_argument("job_dir"); a.add_argument("job_id"); a.add_argument("--submitted",action="store_true")
+    a=sub.add_parser("poll-slurm"); a.add_argument("job_dir")
+    a=sub.add_parser("continue-nnunet"); a.add_argument("dataset"); a.add_argument("run"); a.add_argument("spec"); a.add_argument("--approve",action="store_true")
+    a=sub.add_parser("build-volume-cache"); a.add_argument("dataset"); a.add_argument("output"); a.add_argument("--max-bytes",required=True,type=int)
+    a=sub.add_parser("rank-pool"); a.add_argument("dataset"); a.add_argument("spec")
+    a=sub.add_parser("refine-uncertainty"); a.add_argument("mesh"); a.add_argument("uncertainty"); a.add_argument("spec"); a.add_argument("output"); a.add_argument("--approve",action="store_true")
+    a=sub.add_parser("run-fsi-batch"); a.add_argument("spec"); a.add_argument("output"); a.add_argument("--reuse",action="store_true")
+    a=sub.add_parser("export-coupling"); a.add_argument("evidence"); a.add_argument("multiscale"); a.add_argument("spec"); a.add_argument("output")
+    a=sub.add_parser("audit-junctions"); a.add_argument("exchange"); a.add_argument("spec")
+    a=sub.add_parser("audit-workflow"); a.add_argument("spec"); a.add_argument("output"); a.add_argument("--reuse",action="store_true")
     args=p.parse_args(argv)
+    if args.command=="register-slurm":
+        from .scheduler import register_job
+        print(json.dumps(register_job(args.job_dir,args.job_id,submitted_by_operator=args.submitted))); return 0
+    if args.command=="poll-slurm":
+        from .scheduler import poll_job
+        print(json.dumps(poll_job(args.job_dir),allow_nan=False)); return 0
+    if args.command=="continue-nnunet":
+        from .nnunet_resume import continue_nnunet
+        r=continue_nnunet(args.dataset,args.run,approved=args.approve,**json.loads(Path(args.spec).read_text()))
+        print(json.dumps(r,allow_nan=False)); return 0
+    if args.command=="build-volume-cache":
+        from .volume_cache import build_cache
+        build_cache(args.dataset,args.output,max_bytes=args.max_bytes); return 0
+    if args.command=="rank-pool":
+        from .active_learning import rank_pool
+        doc=json.loads(Path(args.spec).read_text())
+        candidates=[]
+        for c in doc.pop("candidates"):
+            if set(c)!={"case","group","image","predictions","roi"}: raise ValueError("explicit unlabeled pool required")
+            candidates.append({**c,"image":read_volume(c["image"]),"roi":read_volume(c["roi"],"mask"),
+                               "predictions":[read_volume(p,"label") for p in c["predictions"]]})
+        print(json.dumps(rank_pool(args.dataset,candidates,**doc),allow_nan=False)); return 0
+    if args.command=="refine-uncertainty":
+        from .mesh_uncertainty import refine_from_uncertainty
+        print(json.dumps(refine_from_uncertainty(args.mesh,read_volume(args.uncertainty),args.output,reviewed=args.approve,**json.loads(Path(args.spec).read_text())),allow_nan=False)); return 0
+    if args.command=="run-fsi-batch":
+        from .fsi_batch import run_fsi_batch
+        r=run_fsi_batch(destination=args.output,reuse=args.reuse,**json.loads(Path(args.spec).read_text()))
+        print(json.dumps(r,allow_nan=False)); return 0 if r["passed"] else 2
+    if args.command=="export-coupling":
+        from .coupling_exchange import export_coupling
+        export_coupling(args.evidence,args.multiscale,args.output,**json.loads(Path(args.spec).read_text())); return 0
+    if args.command=="audit-junctions":
+        from .coupling_exchange import audit_junction_volumes
+        r=audit_junction_volumes(json.loads(Path(args.exchange).read_text()),**json.loads(Path(args.spec).read_text()))
+        print(json.dumps(r,allow_nan=False)); return 0 if r["passed"] else 2
+    if args.command=="audit-workflow":
+        from .research_workflow import audit_workflow
+        r=audit_workflow(args.spec,args.output,reuse=args.reuse)
+        print(json.dumps(r,allow_nan=False)); return 0 if r["passed"] else 2
     if args.command=="train-patches":
         from .patch_training import train_patches
         r=train_patches(args.dataset,args.spec,args.output,device=args.device,resume=args.resume,max_epochs_this_run=args.max_epochs)

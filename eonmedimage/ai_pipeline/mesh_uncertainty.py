@@ -19,6 +19,7 @@ def mark_cells(points_m,cells,uncertainty,*,threshold,max_cells):
         raise ValueError("explicit uncertainty field in [0,1] required")
     if not np.isfinite(threshold) or not 0<threshold<=1 or type(max_cells)is not int or max_cells<1:
         raise ValueError("positive threshold and mark budget required")
+    field=uncertainty.data.astype(np.float32,copy=False)
     score=np.empty(len(t),float)
     for start in range(0,len(t),32768):
         end=min(start+32768,len(t))
@@ -28,7 +29,7 @@ def mark_cells(points_m,cells,uncertainty,*,threshold,max_cells):
         if (ij< -1e-7).any() or (ij>np.asarray(uncertainty.shape)-1+1e-7).any():
             raise ValueError("mesh samples outside uncertainty field; explicit coverage required")
         ij=np.clip(ij,0,np.asarray(uncertainty.shape)-1)
-        vals=map_coordinates(uncertainty.data.astype(np.float32,copy=False),ij.T,order=1,mode="nearest")
+        vals=map_coordinates(field,ij.T,order=1,mode="nearest")
         score[start:end]=vals.reshape(-1,5).max(1)
     eligible=np.flatnonzero(score>=threshold)
     order=np.lexsort((eligible,-score[eligible]))
