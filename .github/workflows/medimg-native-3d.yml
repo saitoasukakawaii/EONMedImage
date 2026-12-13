@@ -1,0 +1,111 @@
+name: MEDIMG native 0D 1D 3D fixed core qualification
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/fixed_ports.py'
+      - 'eonmedimage/exchange/coupling_ledger.py'
+      - 'scripts/fixed_port_multiscale.py'
+      - 'scripts/native_fixed_multiscale/**'
+      - '.github/workflows/medimg-native-3d.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-three-domain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardioCoupling
+          ref: 42b69b2380e7e758a0f65ab11565e4860851d93a
+          path: upstream-coupling
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio1D
+          ref: 7b446c23290821bd0c92e03e1230971c8901f780
+          path: upstream-cardio1d
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio0D
+          ref: 01d285332ca03dda19558f3aeb7b230e3ce13f57
+          path: upstream-cardio0d
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONSim-new
+          ref: 04eaf9c7c67f3779a50cffded95d22808c7bb5ac
+          path: upstream-eonsim
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran libeigen3-dev libfftw3-dev
+          python -m pip install . ./upstream-eonmesh
+      - run: python scripts/fixed_port_multiscale.py setup fixed-evidence
+      - name: Apply exact reviewed native overlays
+        run: |
+          git -C upstream-eonsim apply --check "$PWD/upstream-coupling/patches/eonsim-external-window-04eaf9c7.patch"
+          git -C upstream-eonsim apply "$PWD/upstream-coupling/patches/eonsim-external-window-04eaf9c7.patch"
+          git -C upstream-cardio1d apply --check "$PWD/upstream-coupling/patches/cardio1d-state-2515d1f1.patch"
+          git -C upstream-cardio1d apply "$PWD/upstream-coupling/patches/cardio1d-state-2515d1f1.patch"
+      - uses: actions/cache@v4
+        with:
+          path: upstream-eonsim/.cloud/mamba/pkgs
+          key: medimg-eonsim-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('upstream-eonsim/environments/petsc-3.23.7-linux-64.lock') }}
+      - run: bash upstream-eonsim/scripts/cloud/restore.sh 3.23.7
+      - name: Build real native three-domain driver with locked MPI ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          state="$PWD/upstream-eonsim/.cloud"
+          export MAMBA_ROOT_PREFIX="$state/mamba"
+          eval "$("$state/micromamba" shell hook -s bash)"
+          micromamba activate "$state/petsc-3.23.7"
+          export LD_LIBRARY_PATH="$CONDA_PREFIX/lib" LIBRARY_PATH="$CONDA_PREFIX/lib"
+          export PKG_CONFIG_PATH="$CONDA_PREFIX/lib/pkgconfig" PETSC_DIR="$CONDA_PREFIX"
+          export CC="$CONDA_PREFIX/bin/gcc" CXX="$CONDA_PREFIX/bin/g++" FC=/usr/bin/gfortran
+          unset PETSC_ARCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CMAKE_PREFIX_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+          export OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,sm,tcp OMPI_MCA_rmaps_base_oversubscribe=1
+          export PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe
+          test "$(pkg-config --modversion PETSc)" = 3.23.7
+          cmake -S scripts/native_fixed_multiscale -B build-native-medimg -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DMPIEXEC_EXECUTABLE="$CONDA_PREFIX/bin/mpiexec" \
+            -DEON_COUPLING_SOURCE="$PWD/upstream-coupling" -DEON_COUPLING_EONSIM_SOURCE_DIR="$PWD/upstream-eonsim" \
+            -DEON_CARDIO0D_SOURCE_DIR="$PWD/upstream-cardio0d" -DEON_CARDIO1D_SOURCE_DIR="$PWD/upstream-cardio1d" \
+            -DDEONSIM_VERIFY_LOCKED_RUNTIME=ON -DEONSIM_BLAS_LAPACK_PROVIDER=OPENBLAS \
+            -DEONSIM_ENABLE_OPENMP=OFF -DEONSIM_ENABLE_ELEMENT_SIMD=OFF
+          cmake --build build-native-medimg --target medimg-native-multiscale --parallel 2
+          ldd build-native-medimg/medimg-native-multiscale | tee fixed-evidence/runtime-linkage.txt
+          mpiexec -n 1 build-native-medimg/medimg-native-multiscale fixed-evidence fixed-evidence/rank1
+          mpiexec -n 2 build-native-medimg/medimg-native-multiscale fixed-evidence fixed-evidence/rank2
+      - name: Independent multidomain and MPI receipt audit
+        run: |
+          python scripts/fixed_port_multiscale.py audit fixed-evidence fixed-evidence/rank1
+          python scripts/fixed_port_multiscale.py audit fixed-evidence fixed-evidence/rank2
+          python scripts/fixed_port_multiscale.py compare fixed-evidence/rank1 fixed-evidence/rank2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-fixed-multiscale-evidence
+          path: |
+            fixed-evidence/fixture.json
+            fixed-evidence/fixed/ports.json
+            fixed-evidence/fixed/case.yaml
+            fixed-evidence/native/cardio1d.yaml
+            fixed-evidence/crosswalk.json
+            fixed-evidence/runtime-linkage.txt
+            fixed-evidence/rank*/ledger.jsonl
+            fixed-evidence/rank*/receipt.json
