@@ -1,0 +1,49 @@
+name: MEDIMG native 1D and registered exchange
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/**'
+      - 'tests/test_medimg_native_exchange.py'
+      - 'scripts/native_cardio1d/**'
+      - 'scripts/native_cardio1d_fixture.py'
+      - '.github/workflows/medimg-native-exchange.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exchange:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_medimg_native_exchange.py
+  native-1d:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio1D
+          ref: 2515d1f1d9487499c12ac8f14ae8bebbd9868ba6
+          path: upstream-cardio1d
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y gfortran pkg-config libeigen3-dev libyaml-cpp-dev libfftw3-dev
+      - run: python -m pip install .
+      - run: python scripts/native_cardio1d_fixture.py native-evidence
+      - run: cmake -S scripts/native_cardio1d -B build-medimg -DCMAKE_BUILD_TYPE=Release -DEONCARDIO1D_SOURCE="$PWD/upstream-cardio1d"
+      - run: cmake --build build-medimg --target medimg-native1d-check --parallel 2
+      - run: |
+          build-medimg/medimg-native1d-check native-evidence/native/cardio1d.yaml native-evidence/native/ports.json native-evidence/receipt.json
+          cat native-evidence/receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-1d-evidence
+          path: native-evidence/
