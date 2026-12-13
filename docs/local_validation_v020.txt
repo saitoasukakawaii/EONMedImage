@@ -1,0 +1,8 @@
+.......ss.......s.........sss                                            [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_advanced.py:76: could not import 'monai': No module named 'monai'
+SKIPPED [1] tests/test_advanced.py:85: could not import 'SimpleITK': No module named 'SimpleITK'
+SKIPPED [1] tests/test_eonmesh_integration.py:12: requires pinned EONMesh and TetGen/libigl
+SKIPPED [2] tests/test_medical_io.py:9: could not import 'SimpleITK': No module named 'SimpleITK'
+SKIPPED [1] tests/test_medical_io.py:17: could not import 'pydicom': No module named 'pydicom'
+23 passed, 6 skipped in 2.60s

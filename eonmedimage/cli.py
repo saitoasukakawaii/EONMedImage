@@ -1,0 +1,72 @@
+"""Small headless CLI; no implicit clinical decisions or upload."""
+import argparse
+import json
+from pathlib import Path
+import sys
+from . import __version__
+from .io.volume import read_volume,write_volume
+from .io.dicom import list_series,read_series
+from .segmentation import threshold,region_grow
+from .preprocessing import resample,gaussian
+from .reconstruction import mask_to_surface,write_obj,write_vtp,clip_plane
+from .vascular.paths import image_paths
+from .exchange.bundle import export_bundle,check_bundle,dump_json,port_geometry
+
+
+def _json(path): return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def main(argv=None):
+    p=argparse.ArgumentParser(prog='eonmedimage',description=__doc__)
+    p.add_argument('--version',action='version',version=__version__)
+    sub=p.add_subparsers(dest='command',required=True)
+    a=sub.add_parser('dicom-list'); a.add_argument('directory')
+    a=sub.add_parser('dicom-import'); a.add_argument('directory'); a.add_argument('output'); a.add_argument('--series-uid')
+    a=sub.add_parser('inspect'); a.add_argument('input')
+    a=sub.add_parser('resample'); a.add_argument('input'); a.add_argument('output'); a.add_argument('--spacing',nargs=3,type=float,required=True); a.add_argument('--kind',choices=['intensity','mask','label'],default='intensity'); a.add_argument('--sigma-mm',type=float)
+    a=sub.add_parser('segment'); a.add_argument('input'); a.add_argument('output'); a.add_argument('--low',type=float,required=True); a.add_argument('--high',type=float,required=True); a.add_argument('--seed',nargs=3,type=float,action='append')
+    a=sub.add_parser('surface'); a.add_argument('mask'); a.add_argument('output')
+    a=sub.add_parser('paths'); a.add_argument('mask'); a.add_argument('output'); a.add_argument('--source',nargs=3,type=float,required=True); a.add_argument('--target',nargs=3,type=float,action='append',required=True)
+    a=sub.add_parser('bundle'); a.add_argument('mask'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('openings'); a.add_argument('mask'); a.add_argument('spec')
+    a=sub.add_parser('check'); a.add_argument('directory')
+    a=sub.add_parser('phantom'); a.add_argument('output'); a.add_argument('--taper',type=float,default=0.)
+    args=p.parse_args(argv)
+    try:
+        c=args.command
+        if c=='dicom-list': print(json.dumps(list_series(args.directory),indent=2)); return 0
+        if c=='dicom-import': write_volume(read_series(args.directory,args.series_uid),args.output); return 0
+        if c=='inspect':
+            v=read_volume(args.input); print(json.dumps({**v.spatial.to_dict(),'shape':v.shape,'range':[float(v.data.min()),float(v.data.max())]},indent=2)); return 0
+        if c=='resample':
+            v=read_volume(args.input,args.kind)
+            if args.sigma_mm is not None: v=gaussian(v,args.sigma_mm)
+            write_volume(resample(v,args.spacing),args.output); return 0
+        if c=='segment':
+            v=read_volume(args.input); mask=region_grow(v,args.seed,args.low,args.high) if args.seed else threshold(v,args.low,args.high)
+            write_volume(mask,args.output); return 0
+        if c=='surface':
+            s=mask_to_surface(read_volume(args.mask,'mask'))
+            if args.output.lower().endswith('.obj'): write_obj(s,args.output)
+            elif args.output.lower().endswith('.vtp'): write_vtp(s,args.output)
+            else: raise ValueError('surface output must be OBJ or VTP')
+            print(json.dumps(s.quality(),indent=2)); return 0
+        if c=='paths':
+            paths=image_paths(read_volume(args.mask,'mask'),args.source,args.target)
+            dump_json(args.output,{'coordinate_system':'LPS','units':'mm','paths':[{'points':x.points.tolist(),'radii_mm':x.radii.tolist()} for x in paths]}); return 0
+        if c in ('bundle','openings'):
+            spec=_json(args.spec); s=mask_to_surface(read_volume(args.mask,'mask'))
+            for plane in spec['cuts']: s=clip_plane(s,plane['origin_mm'],plane['keep_normal'])
+            if c=='openings': print(json.dumps(port_geometry(s),indent=2)); return 0
+            export_bundle(args.output,s,spec['ports'],tolerance_mm=spec.get('tolerance_mm',1.),max_volume_mm3=spec.get('max_volume_mm3',1.),provenance=['marching_cubes','plane_clip'],wall_thickness_mm=spec.get('wall_thickness_mm'),wall_layers=spec.get('wall_layers',1),include_vtp=spec.get('include_vtp',False)); return 0
+        if c=='check': print(json.dumps(check_bundle(args.directory),indent=2)); return 0
+        if c=='phantom':
+            from .phantoms import tube
+            dest=Path(args.output); dest.mkdir(parents=True,exist_ok=False)
+            image,mask=tube(taper=args.taper); write_volume(image,dest/'image.npz'); write_volume(mask,dest/'reference_mask.npz'); return 0
+        raise AssertionError(c)
+    except (ValueError,RuntimeError,OSError,KeyError,TypeError) as exc:
+        print(f'eonmedimage: {exc}',file=sys.stderr); return 2
+
+
+if __name__=='__main__': raise SystemExit(main())

@@ -1,0 +1,13 @@
+{
+  "cuts": [
+    {"origin_mm": [0,0,-10], "keep_normal": [0,0,1]},
+    {"origin_mm": [0,0,10], "keep_normal": [0,0,-1]}
+  ],
+  "ports": [
+    {"name":"proximal", "tag":1, "center_mm":[0,0,-10]},
+    {"name":"distal", "tag":2, "center_mm":[0,0,10]}
+  ],
+  "tolerance_mm": 1.0,
+  "max_volume_mm3": 1.0,
+  "include_vtp": true
+}
