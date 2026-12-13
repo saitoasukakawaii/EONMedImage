@@ -80,3 +80,50 @@ def test_tear_plane_and_flow(tmp_path):
 def test_full_graz_requires_all40(tmp_path):
     with pytest.raises(ValueError,match="40-case"):
         import_full_graz({"train":[1],"validation":[2],"test":[3]},tmp_path/"x",overlap_policy="reject")
+
+
+def test_sites_grouped_and_model_identity(tmp_path):
+    from eonmedimage.ai_pipeline.generalization import evaluate_sites
+    from eonmedimage.ai_pipeline import ModelSpec,write_evidence
+    from eonmedimage.exchange.bundle import dump_json,digest
+    from eonmedimage.io.volume import write_volume
+    rows=[]; sites={}; cohort=tmp_path/"cohort"; cohort.mkdir()
+    spec=ModelSpec("fixture","synthetic","1","a"*64,"CT_BODY",(1,),(1,))
+    for i,split in enumerate(("train","test","test")):
+        a=np.zeros((5,5,5),np.uint8); a[1:4,1:4,1:4]=1
+        image=ImageVolume(a.astype(float)*100+i); label=image.with_data(a,"label")
+        p=tmp_path/f"im{i}.npz"; q=tmp_path/f"ref{i}.npz"; write_volume(image,p); write_volume(label,q)
+        key=f"Case_{i}"
+        rows.append({"id":key,"group":f"Patient_{i}","split":split,"image":p.name,"reference":q.name,
+                     "image_sha256":digest(p),"reference_sha256":digest(q)})
+        sites[key]={"site":"A" if i==0 else "B","scanner":"X" if i==0 else "Y"}
+        if split=="test": write_evidence(cohort/key,image,label,spec,ground_truth=label,min_dice=.99,configuration={})
+    data=tmp_path/"data.json"; meta=tmp_path/"sites.json"
+    dump_json(data,{"schema":"eonmedimage.ai.dataset.v1","cases":rows}); dump_json(meta,sites)
+    r=evaluate_sites(data,meta,cohort,min_groups_per_stratum=2,min_mean_dice=.99)
+    assert r["passed"] and all(s["unseen_in_development"] and s["groups"]==2 for s in r["strata"])
+    assert not evaluate_sites(data,meta,cohort,min_groups_per_stratum=3,min_mean_dice=.99)["passed"]
+
+def test_graz_full_resume_contract(tmp_path):
+    from eonmedimage.ai_pipeline.graz import REV
+    from eonmedimage.exchange.bundle import dump_json,digest
+    from eonmedimage.io.volume import write_volume
+    calls=[]
+    def importer(splits,dest,*,overlap_policy,**limits):
+        split,i=next((s,v[0]) for s,v in splits.items() if v)
+        calls.append(i)
+        case=f"Graz_{i:02d}"; folder=dest/case; folder.mkdir(parents=True)
+        a=np.ones((2,2,2),np.uint8); a[0]=2
+        image=ImageVolume(a.astype(float)*100+i); label=image.with_data(a,"label")
+        im=folder/"image.npz"; ref=folder/"reference.npz"; write_volume(image,im); write_volume(label,ref)
+        dump_json(dest/"dataset.json",{"schema":"eonmedimage.ai.dataset.v1","cases":[
+            {"id":case,"group":case,"split":split,"image":f"{case}/image.npz","reference":f"{case}/reference.npz",
+             "image_sha256":digest(im),"reference_sha256":digest(ref)}]})
+        dump_json(dest/"source.json",{"source_revision":REV,"cases":[{"overlap_policy":overlap_policy,"source_files":{"image.npz":digest(im)}}]})
+    splits={"train":list(range(1,25)),"validation":list(range(25,33)),"test":list(range(33,41))}
+    dest=tmp_path/"full"
+    assert import_full_graz(splits,dest,overlap_policy="reject",_import=importer)["passed"] and len(calls)==40
+    assert import_full_graz(splits,dest,overlap_policy="reject",reuse=True,_import=importer)["passed"] and len(calls)==40
+    (dest/"Case_01/Graz_01/image.npz").write_bytes(b"damaged")
+    result=import_full_graz(splits,dest,overlap_policy="reject",reuse=True,_import=importer)
+    assert not result["passed"] and result["complete_cases"]==39 and not (dest/"dataset.json").exists()
