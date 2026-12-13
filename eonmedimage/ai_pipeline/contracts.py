@@ -64,13 +64,17 @@ class ModelSpec:
                 "asset_sha256":self.asset_sha256,"modality":self.modality,
                 "labels":list(self.labels),"required":list(self.required)}
 
-def resolve_device(device):
-    if device == "cpu":
-        return device
+def normalize_device(device):
+    if device=="cpu": return device
     if not isinstance(device,str) or not re.fullmatch(r"cuda(?::[0-9]+)?",device):
         raise ValueError("choose cpu or an explicit CUDA device")
+    return "cuda:"+str(int(device.split(":")[1]) if ":" in device else 0)
+
+def resolve_device(device):
+    device=normalize_device(device)
+    if device=="cpu": return device
     import torch
-    idx = int(device.split(":")[1]) if ":" in device else 0
+    idx=int(device.split(":")[1])
     if not torch.cuda.is_available() or idx >= torch.cuda.device_count():
         raise RuntimeError("requested CUDA device unavailable; no silent fallback")
     return f"cuda:{idx}"
@@ -86,15 +90,16 @@ class Registry:
     """Adapters bind to one ModelSpec, and enforce identity before execution."""
     def __init__(self):
         self._backends = {}
-    def register(self, name, factory):
+    def register(self, name, factory, *, device_resolver=resolve_device):
         if not isinstance(name,str) or not name or name in self._backends or not callable(factory):
             raise ValueError("unique callable backend required")
-        self._backends[name] = factory
+        if not callable(device_resolver): raise ValueError('device resolver must be callable')
+        self._backends[name] = (factory,device_resolver)
     def run(self, volume, spec, *, device="cpu", **config):
         if not isinstance(spec,ModelSpec) or volume.kind != "intensity":
             raise ValueError("intensity and ModelSpec required")
-        adapter = self._backends[spec.backend]
-        out = aligned(volume,adapter(volume,spec,device=resolve_device(device),**config))
+        adapter,device_resolver = self._backends[spec.backend]
+        out = aligned(volume,adapter(volume,spec,device=device_resolver(device),**config))
         observed = set(map(int,np.unique(out.data))) - {0}
         if not observed <= set(spec.labels) or not set(spec.required) <= observed or not observed:
             raise ValueError("empty prediction, unexpected labels or required labels missing")

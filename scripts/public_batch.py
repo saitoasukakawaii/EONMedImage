@@ -43,14 +43,17 @@ def case(n):
             del v
             dest=root/(short+'.npz'); write_volume(crop,dest); r=read_volume(dest,'mask')
             if not r.spatial.same(crop.spatial) or not np.array_equal(r.data,crop.data): raise ValueError('mask IO changed')
-            q=mask_to_surface(r).quality()
+            surface=mask_to_surface(r); q=surface.quality()
             vol=float(r.data.sum()*np.prod(r.spatial.spacing)); err=float(q['signed_volume_mm3']/vol-1)
             _,ncomp=label(r.data,generate_binary_structure(3,1))
             out[short]={'sha256':sha,'io_dice':1.,'volume_mm3':vol,'surface_relative_error':err,
                         'voxel_face_components':ncomp,'surface_components':q['components'],
+                        'reconstruction_level':surface.reconstruction_level,'original_duplicate_faces':surface.original_duplicate_faces,
+                        'unused_vertices_compacted':surface.unused_vertices_compacted,
+                        'fallback_vertex_manifold_checked':bool(surface.original_duplicate_faces),
                         'open_edges':q['boundary_edges'],'nonmanifold_edges':q['nonmanifold_edges'],
                         'pass':bool(abs(err)<=.05 and not q['boundary_edges'] and not q['nonmanifold_edges'])}
-            del crop,r
+            del crop,r,surface
     return {'case':n,'results':out}
 
 if __name__=='__main__':

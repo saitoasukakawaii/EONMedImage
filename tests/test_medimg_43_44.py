@@ -1,0 +1,36 @@
+import json
+import os
+import numpy as np
+import pytest
+from eonmedimage.workbench import command,ACTIONS
+
+def test_local_workbench_command_is_whitelisted(tmp_path):
+    cmd=command('Cardio 0D / 1D network',[str(tmp_path/'spec.json'),str(tmp_path/'out')])
+    assert cmd[1:4]==['-m','eonmedimage','network-export']
+    with pytest.raises(ValueError): command('shell',['rm -rf /'])
+    with pytest.raises(ValueError): command('Prepare 3D FSI',['--help','a','b'])
+
+def test_network_cli_bundle(tmp_path):
+    from eonmedimage.cli import main
+    path=tmp_path/'paths.json'; path.write_text(json.dumps({'coordinate_system':'LPS','units':'mm','paths':[
+        {'points':[[0,0,0],[0,0,10]],'radii_mm':[2,2]}]}))
+    s=tmp_path/'spec.json'; s.write_text(json.dumps({'paths_json':path.name,'outlet_tags':[2],
+        'density_kg_m3':1060.,'viscosity_pa_s':.004,
+        'wall_default':{'young_pa':1e6,'thickness_mm':.1,'source':'user_assumption'}}))
+    out=tmp_path/'net'; assert main(['network-export',str(s),str(out)])==0
+    n=json.loads((out/'network.si.json').read_text()); assert n['units']=='SI'
+    assert n['branches'][0]['length_m']==pytest.approx(.01)
+    assert main(['network-export',str(s),str(out)])==2
+
+@pytest.mark.skipif(os.environ.get('EONMEDIMAGE_GUI')!='1',reason='requires Streamlit runtime')
+def test_streamlit_workbench_runtime():
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    import eonmedimage.workbench as workbench
+    a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py'))).run()
+    assert not a.exception and len(a.selectbox)==1
+    assert set(a.selectbox[0].options)==set(ACTIONS)
+    a.selectbox[0].set_value('Prepare 3D FSI').run()
+    assert len(a.text_input)==3 and not a.exception
+    a.button[0].click().run()
+    assert a.error and 'review' in a.error[0].value.lower()

@@ -10,6 +10,9 @@ from skimage.measure import marching_cubes
 class Surface:
     points: np.ndarray
     faces: np.ndarray
+    reconstruction_level: float | None = None
+    original_duplicate_faces: int = 0
+    unused_vertices_compacted: int = 0
 
     def __post_init__(self):
         p=np.array(self.points,float,copy=True); raw=np.asarray(self.faces)
@@ -17,8 +20,11 @@ class Surface:
             raise ValueError('invalid triangular surface')
         f=np.array(raw,np.int64,copy=True)
         a,b,c=p[f].transpose(1,0,2)
-        if np.any(np.linalg.norm(np.cross(b-a,c-a),axis=1)<=1e-12) or len(np.unique(np.sort(f,axis=1),axis=0))!=len(f) or len(np.unique(f))!=len(p):
-            raise ValueError('degenerate, duplicate or unused surface elements')
+        degenerate=int(np.count_nonzero(np.linalg.norm(np.cross(b-a,c-a),axis=1)<=1e-12))
+        duplicate=len(f)-len(np.unique(np.sort(f,axis=1),axis=0))
+        unused=len(p)-len(np.unique(f))
+        if degenerate or duplicate or unused:
+            raise ValueError(f'invalid surface elements: degenerate={degenerate}, duplicate={duplicate}, unused={unused}')
         p.setflags(write=False); f.setflags(write=False)
         object.__setattr__(self,'points',p); object.__setattr__(self,'faces',f)
 
@@ -51,16 +57,54 @@ class Surface:
         return sorted(loops,key=lambda l:tuple(self.points[l].mean(axis=0)))
 
 
+def _closed_vertex_links(surface):
+    """A single closed oriented link per vertex (not only edge incidence)."""
+    f=surface.faces
+    corners=np.arange(3*len(f)).reshape(-1,3)
+    e=f[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
+    ce=corners[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
+    key=np.sort(e,axis=1); order=np.lexsort(key.T[::-1])
+    ordered=key[order]
+    if len(order)%2 or not np.all(ordered[::2]==ordered[1::2]) or np.any(np.all(ordered[1:-1:2]==ordered[2::2],axis=1)):
+        raise ValueError('fallback surface is not closed edge manifold')
+    a,b=order[::2],order[1::2]
+    if not np.array_equal(e[a],e[b,::-1]): raise ValueError('fallback surface orientation conflict')
+    i=ce[a].ravel(); j=ce[b,::-1].ravel()
+    graph=coo_matrix((np.ones(len(i),np.int8),(i,j)),shape=(3*len(f),3*len(f)))
+    if connected_components(graph,directed=False,return_labels=False)!=len(surface.points):
+        raise ValueError('fallback surface has disconnected vertex links')
+
+
 def mask_to_surface(mask):
     if mask.kind!='mask' or not mask.data.any(): raise ValueError('nonempty binary mask required')
-    # Padding makes border truncation explicit as a closed cap at half voxel.
-    p,f,_,_=marching_cubes(np.pad(mask.data.astype(np.uint8),1),0.5,allow_degenerate=False,gradient_direction='ascent')
-    p=mask.spatial.world(p-1)
+    field=np.pad(mask.data.astype(np.uint8),1)
+    def raw(level):
+        p,f,_,_=marching_cubes(field,level,allow_degenerate=False,gradient_direction='ascent')
+        duplicate=len(f)-len(np.unique(np.sort(f,axis=1),axis=0))
+        used,local=np.unique(f.ravel(),return_inverse=True)
+        unused=len(p)-len(used)
+        if unused: p=p[used]; f=local.reshape(-1,3)
+        return mask.spatial.world(p-1),f,duplicate,unused
+    # Binary samples can produce exact half-level saddle ties. Only the
+    # duplicate-face case uses a predetermined infinitesimal foreground
+    # tie-break (no per-case threshold tuning or triangle deletion).
+    level=.5; p,f,duplicates,unused=raw(level)
+    original_duplicates=duplicates
+    if duplicates:
+        level=.5001
+        p,f,duplicates,unused=raw(level)
+    if duplicates:
+        raise ValueError(f'duplicate triangles remain after fixed isovalue tie-break: {duplicates}')
     if np.linalg.det(mask.spatial.matrix)<0: f=f[:,::-1]
-    result=Surface(p,f)
+    result=Surface(p,f,level,original_duplicates,unused)
     q=result.quality()
     if q['boundary_edges'] or q['nonmanifold_edges']: raise ValueError('reconstructed surface not closed manifold by edge test')
-    if q['signed_volume_mm3']<0: result=Surface(p,f[:,::-1])
+    if q['signed_volume_mm3']<0: result=Surface(p,f[:,::-1],level,original_duplicates,unused)
+    if original_duplicates:
+        _closed_vertex_links(result)
+        reference=float(np.count_nonzero(mask.data)*np.prod(mask.spatial.spacing))
+        if abs(result.quality()['signed_volume_mm3']/reference-1)>.05:
+            raise ValueError('isovalue tie-break fails volume gate')
     return result
 
 

@@ -42,6 +42,15 @@ def main(argv=None):
     a=sub.add_parser('flow-import'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-plane'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('pcmri-unwrap'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('anatomy-seeded'); a.add_argument('cta'); a.add_argument('envelope'); a.add_argument('seeds'); a.add_argument('output')
+    a=sub.add_parser('tear-candidates'); a.add_argument('true_lumen'); a.add_argument('false_lumen'); a.add_argument('output'); a.add_argument('--path')
+    a=sub.add_parser('wall-normal'); a.add_argument('inner'); a.add_argument('outer'); a.add_argument('output'); a.add_argument('--max-ray-mm',type=float,default=15.)
+    a=sub.add_parser('velocity-dicom'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('map-boundary'); a.add_argument('meshdir'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('native-waveform'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('network-export'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('run-prepared'); a.add_argument('directory'); a.add_argument('solver'); a.add_argument('--timeout-s',type=int,default=1800)
+    a=sub.add_parser('gui'); a.add_argument('--port',type=int,default=8502)
     args=p.parse_args(argv)
     try:
         c=args.command
@@ -138,6 +147,56 @@ def main(argv=None):
                 anchors,spec['venc_m_s'],spec['spacing_mm'])
             write_waveform(spec['times_s'],q,args.output)
             print(json.dumps({'background_phase_rad':bg.tolist()})); return 0
+        if c=='anatomy-seeded':
+            from .vascular.multilabel import seeded_anatomy
+            labels,report=seeded_anatomy(read_volume(args.cta),read_volume(args.envelope,'mask'),read_volume(args.seeds,'label'))
+            write_volume(labels,args.output); print(json.dumps(report,indent=2)); return 0
+        if c=='tear-candidates':
+            from .vascular.tear_candidates import contact_candidates
+            from .vascular.paths import VesselPath
+            path=None
+            if args.path:
+                doc=_json(args.path)
+                if doc.get('coordinate_system')!='LPS' or doc.get('units')!='mm' or len(doc['paths'])!=1: raise ValueError('one explicitly reviewed LPS/mm centerline required')
+                v=doc['paths'][0]; path=VesselPath(v['points'],v.get('radii_mm'))
+            with open(args.output,'x',encoding='utf-8') as f:
+                json.dump(contact_candidates(read_volume(args.true_lumen,'mask'),read_volume(args.false_lumen,'mask'),path=path),f,indent=2,allow_nan=False)
+            return 0
+        if c=='wall-normal':
+            import numpy as np
+            from .vascular.normal_thickness import normal_thickness
+            result=normal_thickness(read_volume(args.inner,'mask'),read_volume(args.outer,'mask'),max_ray_mm=args.max_ray_mm)
+            with open(args.output,'xb') as f:
+                np.savez_compressed(f,points_mm=result['points_mm'],normals_lps=result['normals_lps'],thickness_mm=result['thickness_mm'],valid=result['valid'],report=np.array(json.dumps(result['report'])))
+            print(json.dumps(result['report'],indent=2)); return 0
+        if c=='velocity-dicom':
+            from .io.velocity_dicom import import_velocity
+            from .hemodynamics.flow import write_flow
+            flow,report=import_velocity(_json(args.spec),Path(args.spec).resolve().parent); write_flow(flow,args.output)
+            print(json.dumps(report,indent=2)); return 0
+        if c=='map-boundary':
+            from .hemodynamics.flow import read_flow
+            from .hemodynamics.boundary_map import export_patch
+            spec=_json(args.spec)
+            if set(spec)-{'tag','target_outward_m3_s','max_correction_m_s'}: raise ValueError('unknown boundary map fields')
+            report=export_patch(args.meshdir,spec['tag'],read_flow(args.flow),args.output,
+                       target_outward_m3_s=spec.get('target_outward_m3_s'),max_correction_m_s=spec.get('max_correction_m_s',.2))
+            print(json.dumps(report,indent=2)); return 0
+        if c=='native-waveform':
+            from .hemodynamics.boundary_map import native_waveform
+            spec=_json(args.spec)
+            with open(args.output,'x',encoding='utf-8') as f:
+                json.dump(native_waveform(spec['times_s'],spec['outward_m3_s'],spec['period_s'],spec['profile']),f,indent=2,allow_nan=False)
+            return 0
+        if c=='network-export':
+            from .exchange.network_workflow import export_network
+            export_network(_json(args.spec),Path(args.spec).resolve().parent,args.output); return 0
+        if c=='run-prepared':
+            from .exchange.run_prepared import run_prepared
+            print(json.dumps(run_prepared(args.directory,args.solver,timeout_s=args.timeout_s),indent=2)); return 0
+        if c=='gui':
+            from .workbench import launch
+            return launch(args.port)
         if c=='flow-import':
             from .hemodynamics.flow import flow_from_components,write_flow
             spec=_json(args.spec); base=Path(args.spec).resolve().parent
@@ -151,7 +210,7 @@ def main(argv=None):
             mask=np.load(base/spec['mask_npy'],allow_pickle=False)
             _,q=flow.sample_plane(f,spec['u_mm'],spec['v_mm'],mask); write_waveform(flow.times_s,q,args.output); return 0
         raise AssertionError(c)
-    except (ValueError,RuntimeError,OSError,KeyError,TypeError) as exc:
+    except (ValueError,RuntimeError,OSError,KeyError,TypeError,ImportError,AttributeError) as exc:
         print(f'eonmedimage: {exc}',file=sys.stderr); return 2
 
 

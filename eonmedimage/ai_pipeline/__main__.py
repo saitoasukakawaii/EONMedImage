@@ -20,7 +20,27 @@ def main(argv=None):
     a=sub.add_parser("review-existing"); a.add_argument("evidence"); a.add_argument("corrected"); a.add_argument("output"); a.add_argument("--approve",action="store_true")
     for name in ("prepare-cfd","prepare-fsi"):
         a=sub.add_parser(name); a.add_argument("evidence"); a.add_argument("handoff_spec"); a.add_argument("output")
+    a=sub.add_parser("export-labels"); a.add_argument("evidence"); a.add_argument("reference"); a.add_argument("output")
+    a=sub.add_parser("check-review-chain"); a.add_argument("original"); a.add_argument("reviewed")
+    a=sub.add_parser("cohort"); a.add_argument("dataset"); a.add_argument("model_config"); a.add_argument("output")
+    a.add_argument("--device",default="cpu"); a.add_argument("--min-dice",required=True,type=float); a.add_argument("--min-cases",type=int,default=1); a.add_argument("--min-reference-cases",type=int,default=1); a.add_argument("--reuse",action="store_true")
+    a=sub.add_parser("export-nnunet"); a.add_argument("dataset"); a.add_argument("spec"); a.add_argument("output")
     args=p.parse_args(argv)
+    if args.command=="export-labels":
+        from .qualification import export_labels
+        print(json.dumps({"labels":export_labels(args.evidence,args.reference,args.output)})); return 0
+    if args.command=="check-review-chain":
+        from .qualification import check_review_chain
+        print(json.dumps(check_review_chain(args.original,args.reviewed))); return 0
+    if args.command=="cohort":
+        from .cohort import run_cohort
+        result=run_cohort(args.dataset,args.model_config,args.output,device=args.device,min_dice=args.min_dice,min_cases=args.min_cases,min_reference_cases=args.min_reference_cases,reuse=args.reuse)
+        print(json.dumps({"passed":result["passed"],"cases":len(result["cases"]),"coverage_gaps":result["coverage_gaps"]}))
+        return 0 if result["passed"] else 2
+    if args.command=="export-nnunet":
+        from .dataset import export_nnunet
+        spec=json.loads(Path(args.spec).read_text(encoding="utf-8"))
+        export_nnunet(args.dataset,args.output,**spec); return 0
     if args.command=="inventory": print(inventory_digest(args.directory)); return 0
     if args.command=="check":
         result=check_evidence(args.directory)

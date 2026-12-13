@@ -1,0 +1,61 @@
+name: MEDIMG 35 complete cohort receipts
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/medimg-cohort.yml'
+      - 'scripts/public_batch.py'
+      - 'scripts/check_cohort.py'
+      - 'docs/validation/cta_cohort_history.json'
+      - 'eonmedimage/reconstruction.py'
+      - 'eonmedimage/io/volume.py'
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Explicitly rerun all 40 cases instead of the three failed cases'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  targeted:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[medical]'
+      - run: python scripts/public_batch.py cohort-rerun.json --cases 12 20 23
+      - name: Audit all 40 case receipts (even if targeted case fails)
+        if: always()
+        run: python scripts/check_cohort.py docs/validation/cta_cohort_history.json cohort-rerun.json cohort-complete.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cohort-complete-metrics-only
+          path: |
+            cohort-rerun.json
+            cohort-complete.json
+  full:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
+    strategy:
+      fail-fast: false
+      matrix:
+        cases: ['1 2 3 4 5 6 7 8 9 10','11 12 13 14 15 16 17 18 19 20','21 22 23 24 25 26 27 28 29 30','31 32 33 34 35 36 37 38 39 40']
+        include: []
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[medical]'
+      - run: python scripts/public_batch.py cohort-full.json --cases ${{ matrix.cases }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cohort-full-${{ strategy.job-index }}
+          path: cohort-full.json

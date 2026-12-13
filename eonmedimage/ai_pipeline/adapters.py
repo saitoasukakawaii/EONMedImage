@@ -7,7 +7,7 @@ import tempfile
 from ..ai import monai_infer, nnunet_predict
 from ..exchange.bundle import digest
 from ..io.volume import read_volume, write_volume
-from .contracts import Registry, inventory_digest
+from .contracts import Registry, inventory_digest, normalize_device, resolve_device
 
 def _trusted_dir(path, expected):
     p = Path(path).absolute()
@@ -74,10 +74,19 @@ def nvidia(volume,spec,*,device,skills_root,python,weights_root,script_sha256,ti
         env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"})
         if spec.backend == "nv-segment-ctmr":
             env["NV_SEGMENT_CTMR_ROOT"] = str(weights)
-            env["CUDA_VISIBLE_DEVICES"] = "0"
             argv += ["--modality",spec.modality,"--device","cuda"]
         else:
             argv += ["--device",device]
+        # Verify CUDA inside the isolated interpreter, preserving scheduler
+        # CUDA_VISIBLE_DEVICES and avoiding an unnecessary host torch import.
+        if device.startswith("cuda:"):
+            index=int(device.split(":")[1])
+            probe=[str(executable),"-c","import sys,torch; i=int(sys.argv[1]); sys.exit(0 if torch.cuda.is_available() and i<torch.cuda.device_count() else 2)",str(index)]
+            try:
+                checked=subprocess.run(probe,cwd=root,env=env,capture_output=True,timeout=min(timeout,60),check=False)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("isolated CUDA probe timed out") from None
+            if checked.returncode: raise RuntimeError("requested CUDA device unavailable in isolated NVIDIA runtime")
         try:
             p = subprocess.run(argv,cwd=root,env=env,capture_output=True,text=True,timeout=timeout,check=False)
         except subprocess.TimeoutExpired:
@@ -140,5 +149,5 @@ def default_registry():
     reg = Registry()
     for name,fn in (("monai",monai),("nnunet",nnunet),("nv-segment-ct",nvidia),
                     ("nv-segment-ctmr",nvidia),("totalsegmentator",totalsegmentator)):
-        reg.register(name,fn)
+        reg.register(name,fn,device_resolver=normalize_device if fn is nvidia else resolve_device)
     return reg
