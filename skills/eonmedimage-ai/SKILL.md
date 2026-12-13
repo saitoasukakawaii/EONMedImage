@@ -72,3 +72,9 @@ For operator-frozen compatible training runs and separate exhaustively
 annotated calibration and test cohorts, see docs/AI_DISSECTION_ENSEMBLE.md.
 Keep abstentions and failed cases; no test tuning or clinical confidence
 claim. Never upload data, weights, local reports or identities.
+
+## Frozen native weight qualification and development ablations
+See docs/AI_QUALIFICATION_ABLATION.md. Require explicitly supplied
+trusted weights, image-only prompts and approved study protocol.
+Do not download assets, synthesize prompts from references, silently
+rerun failed experiments or claim full GPU/clinical validation.
