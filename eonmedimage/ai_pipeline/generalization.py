@@ -9,7 +9,7 @@ from .contracts import fingerprint
 def evaluate_sites(manifest,site_spec,cohort_dir,*,min_groups_per_stratum,min_mean_dice):
     if type(min_groups_per_stratum)is not int or min_groups_per_stratum<1 or not np.isfinite(min_mean_dice) or not 0<=min_mean_dice<=1:
         raise ValueError("explicit stratum gates required")
-    cases=load_manifest(manifest,verify=False)
+    cases=load_manifest(manifest)
     rows=json.loads(Path(site_spec).read_text())
     if set(rows)!={c.id for c in cases}: raise ValueError("metadata must cover exactly the declared dataset")
     train_sites=set(); train_scanners=set()
@@ -18,7 +18,7 @@ def evaluate_sites(manifest,site_spec,cohort_dir,*,min_groups_per_stratum,min_me
         if set(r)!={"site","scanner"} or any(not isinstance(r[k],str) or not r[k] for k in r):
             raise ValueError("explicit nonidentifying site/scanner categories required")
         if c.split!="test": train_sites.add(r["site"]); train_scanners.add(r["scanner"])
-    result={}; failures=[]; expected_model=None
+    result={}; failures=[]; expected_model=None; expected_config=None
     for c in cases:
         if c.split!="test": continue
         r=rows[c.id]
@@ -28,8 +28,10 @@ def evaluate_sites(manifest,site_spec,cohort_dir,*,min_groups_per_stratum,min_me
             if (pack/"review.json").exists(): raise ValueError("reviewed labels cannot qualify prediction")
             report=check_evidence(pack)
             run=json.loads((pack/"run.json").read_text())
-            if expected_model is None: expected_model=run["model"]
-            if run["model"]!=expected_model or run.get("parent_evidence_sha256") is not None or report["input_sha256"]!=fingerprint(image) or report["ground_truth_sha256"]!=fingerprint(ref):
+            cfg=json.loads((pack/"configuration.json").read_text())
+            identity=(cfg,run["device_requested"])
+            if expected_model is None: expected_model=run["model"]; expected_config=identity
+            if run["model"]!=expected_model or identity!=expected_config or run.get("parent_evidence_sha256") is not None or report["input_sha256"]!=fingerprint(image) or report["ground_truth_sha256"]!=fingerprint(ref):
                 raise ValueError("cohort identity mismatch")
             scores={k:m["dice"] for k,m in report["metrics"].items() if m.get("dice") is not None}
             if not scores or not report["passed"]: raise ValueError("failed case")
