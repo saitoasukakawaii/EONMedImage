@@ -1,0 +1,23 @@
+name: AI thin instances and partial pseudo labels
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/thin_instances.py'
+      - 'eonmedimage/ai_pipeline/partial_pseudo.py'
+      - 'tests/test_ai_thin_instances.py'
+      - '.github/workflows/ai-thin-instances.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  thin-instances-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_thin_instances.py
