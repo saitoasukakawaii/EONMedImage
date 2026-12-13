@@ -146,6 +146,10 @@ def test_independent_history_and_handoff(tmp_path):
             for i in (1,2): w.writerow([i,i*.1,3e-7,2e-7,1e-7,1e-6 if bad else 0,3e-7,3e-7,1e-10,1,1])
     args=dict(steps=2,dt=.1,max_mass_m3_s=1e-10,max_inlet_error_m3_s=1e-10,max_residual=1e-8)
     write(False); assert audit_history(p,**args)["passed"]
+    waveform={"period":.2,"samples":[[0.,3e-7],[.1,3e-7]]}
+    assert audit_history(p,**args,flow_rate=waveform)["passed"]
+    waveform["samples"]=[[0.,4e-7],[.1,4e-7]]
+    assert not audit_history(p,**args,flow_rate=waveform)["passed"]
     write(True); assert not audit_history(p,**args)["passed"]
     src,pred,_=fixture()
     spec=ModelSpec("fixture","anatomy","1","a"*64,"CT_BODY",(1,2),(1,2))

@@ -26,7 +26,7 @@ def check_handoff(evidence,handoff):
         raise ValueError("handoff prepared bytes changed")
     return receipt
 
-def audit_history(csv_path,*,steps,dt,max_mass_m3_s,max_inlet_error_m3_s,max_residual):
+def audit_history(csv_path,*,steps,dt,max_mass_m3_s,max_inlet_error_m3_s,max_residual,flow_rate=None):
     """Independently reconstruct conservation from native history columns."""
     if type(steps)is not int or steps<1 or not np.isfinite([dt,max_mass_m3_s,max_inlet_error_m3_s,max_residual]).all() or min(dt,max_mass_m3_s,max_inlet_error_m3_s,max_residual)<=0:
         raise ValueError("explicit positive solver acceptance limits required")
@@ -41,17 +41,29 @@ def audit_history(csv_path,*,steps,dt,max_mass_m3_s,max_inlet_error_m3_s,max_res
         raise ValueError("native time grid mismatch")
     imbalance=a("stage_inlet_flow")-a("stage_outlet_flow")-a("stage_wall_flux")
     reported=a("stage_mass_residual")
-    inlet=a("endpoint_inlet_flow")-a("target_endpoint_flow")
+    target=a("target_endpoint_flow")
+    expected_mismatch=None
+    if flow_rate is not None:
+        from ..hemodynamics.flow import cycle_volume
+        samples=np.asarray(flow_rate["samples"],float); period=float(flow_rate["period"])
+        if samples.ndim!=2 or samples.shape[1]!=2: raise ValueError("invalid inlet waveform")
+        cycle_volume(samples[:,0],samples[:,1],period)
+        expected=np.interp(np.mod(a("time"),period),np.r_[samples[:,0],period],np.r_[samples[:,1],samples[0,1]])
+        expected_mismatch=float(np.max(abs(target-expected)))
+        target=expected
+    inlet=a("endpoint_inlet_flow")-target
     residual=a("residual")
     minimum_j=float(min(a("endpoint_min_fluid_j").min(),a("endpoint_min_solid_j").min()))
     mismatch=float(np.max(abs(imbalance-reported)))
     values={"max_independent_mass_residual_m3_s":float(np.max(abs(imbalance))),
             "max_reported_mass_mismatch_m3_s":mismatch,
             "max_inlet_error_m3_s":float(np.max(abs(inlet))),
-            "max_residual":float(np.max(abs(residual))),"min_endpoint_j":minimum_j}
+            "max_residual":float(np.max(abs(residual))),"min_endpoint_j":minimum_j,
+            "max_target_waveform_mismatch_m3_s":expected_mismatch}
     return {**values,"passed":values["max_independent_mass_residual_m3_s"]<=max_mass_m3_s and
             mismatch<=max(1e-14,max_mass_m3_s*1e-3) and values["max_inlet_error_m3_s"]<=max_inlet_error_m3_s
-            and values["max_residual"]<=max_residual and minimum_j>0}
+            and values["max_residual"]<=max_residual and minimum_j>0
+            and (expected_mismatch is None or expected_mismatch<=max(1e-15,max_inlet_error_m3_s*1e-3))}
 
 def qualify_fsi(evidence,handoff,executable,destination,*,solver_sha256,
                 max_mass_m3_s,max_inlet_error_m3_s,max_residual,timeout_s=1800):
@@ -62,6 +74,9 @@ def qualify_fsi(evidence,handoff,executable,destination,*,solver_sha256,
     exe=Path(executable).resolve(strict=True)
     if digest(exe)!=solver_sha256: raise ValueError("solver identity mismatch")
     source=Path(handoff)/"case"; cfg=verify_prepared(source)
+    flow_rate=cfg["fsi"]["inlet"].get("flow_rate")
+    if not isinstance(flow_rate,dict) or not {"samples","period"}<=set(flow_rate):
+        raise ValueError("explicit periodic inlet flow waveform required for independent FSI qualification")
     dest=Path(destination).absolute()
     if dest.exists() or dest.is_symlink(): raise FileExistsError(dest)
     dest.mkdir(parents=True)
@@ -71,7 +86,7 @@ def qualify_fsi(evidence,handoff,executable,destination,*,solver_sha256,
         if digest(exe)!=solver_sha256 or receipt["solver_sha256"]!=solver_sha256:
             raise ValueError("solver changed during execution")
         q=audit_history(case/"results/fsi.csv",steps=cfg["fsi"]["steps"],dt=cfg["fsi"]["dt"],
-                        max_mass_m3_s=max_mass_m3_s,max_inlet_error_m3_s=max_inlet_error_m3_s,max_residual=max_residual)
+                        max_mass_m3_s=max_mass_m3_s,max_inlet_error_m3_s=max_inlet_error_m3_s,max_residual=max_residual,flow_rate=flow_rate)
         result={"state":"NUMERICAL_GATES_PASSED" if q["passed"] else "NUMERICAL_GATES_FAILED",
                 "handoff_sha256":digest(Path(handoff)/"ai_handoff.json"),"source_manifest_sha256":r["source_manifest_sha256"],
                 "run":receipt,"audit":q,"scope":"local reviewed research case; not patient physiological or clinical validation"}

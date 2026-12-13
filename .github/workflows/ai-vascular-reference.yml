@@ -1,0 +1,76 @@
+name: AI vascular public reference and native handoff
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/graz.py'
+      - 'eonmedimage/ai_pipeline/solver_qualification.py'
+      - 'scripts/ai_public_graz.py'
+      - 'scripts/ai_native_fsi.py'
+      - '.github/workflows/ai-vascular-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ai-vascular-reference-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  public-graz-cta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[medical]'
+      - run: python scripts/ai_public_graz.py public-cta-receipt.json --case 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-cta-metrics-only
+          path: public-cta-receipt.json
+  native-ai-fsi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 2201f1c65d2c4fa19c650379f4b5cf127dc2d505
+          path: upstream-eonmesh
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONSim-new
+          ref: 833b28a9d1e9d645daf48e1ca0cb4c7125bed979
+          path: upstream-eonsim
+          persist-credentials: false
+      - run: python -m pip install '.[test]' './upstream-eonmesh[surface]'
+      - run: bash upstream-eonsim/scripts/cloud/restore.sh 3.23.7
+      - name: Build pinned solver
+        shell: bash
+        run: |
+          prefix="$PWD/upstream-eonsim/.cloud/petsc-3.23.7"
+          export PETSC_DIR="$prefix" LD_LIBRARY_PATH="$prefix/lib" LIBRARY_PATH="$prefix/lib" PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+          export PATH="$prefix/bin:$PATH" CC="$prefix/bin/gcc" CXX="$prefix/bin/g++"
+          unset PETSC_ARCH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+          cmake -S upstream-eonsim -B upstream-eonsim/build/medimg -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH="$prefix"
+          cmake --build upstream-eonsim/build/medimg --target eonsim --parallel 2
+      - name: Run new synthetic AI handoff pulse
+        run: |
+          prefix="$PWD/upstream-eonsim/.cloud/petsc-3.23.7"
+          export LD_LIBRARY_PATH="$prefix/lib" OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,sm,tcp OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+          python scripts/ai_native_fsi.py --solver upstream-eonsim/build/medimg/eonsim --out ai-native-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-ai-native-fsi-receipts
+          path: |
+            ai-native-evidence/receipt.json
+            ai-native-evidence/execution/qualification.json
+            ai-native-evidence/execution/case/results/fsi.csv
+            ai-native-evidence/execution/case/results/run-receipt.json
+            ai-native-evidence/execution/case/results/solver.log
