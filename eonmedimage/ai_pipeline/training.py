@@ -61,7 +61,10 @@ def fit_supervised(model,train,validation,destination,*,classes,epochs,learning_
             best=v; state={k:t.detach().cpu().clone() for k,t in model.state_dict().items()}
     fd,tmp=tempfile.mkstemp(prefix=".eon-ai-",dir=dest.parent); os.close(fd)
     try:
-        torch.save(state,tmp)
+        with open(tmp,"wb") as stream:
+            torch.save(state,stream)
+            stream.flush()
+            os.fsync(stream.fileno())
         if dest.exists() or dest.is_symlink(): raise FileExistsError(dest)
         os.replace(tmp,dest)
     finally:
