@@ -1,0 +1,22 @@
+name: AI frozen prediction error attribution
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/error_diagnostics.py'
+      - 'scripts/ai_error_diagnostics.py'
+      - 'tests/test_ai_error_diagnostics.py'
+      - '.github/workflows/ai-error-diagnostics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  error-diagnostics-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_error_diagnostics.py

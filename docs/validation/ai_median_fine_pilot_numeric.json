@@ -1,0 +1,64 @@
+{
+  "state": "EXECUTED",
+  "accuracy_qualified": false,
+  "source_job": "https://github.com/saitoasukakawaii/EONMedImage/actions/runs/49124527628/job/151113157398",
+  "public_revision": "9362798dc223dcddb3b7db3701fb4301eba2cc5f",
+  "mean_dice": {
+    "1": 0.2375809276418435,
+    "2": 0.02738201323137457
+  },
+  "cases": [
+    {
+      "passed": false,
+      "roi_fraction": 0.12930349576271186,
+      "coverage": {
+        "1": 0.848828217939567,
+        "2": 0.9866461461928303
+      },
+      "metrics": {
+        "1": {
+          "dice": 0.20363967895429658,
+          "volume_relative_error": -0.5483806209850107,
+          "voxels": 60741,
+          "hd95_mm": 113.74899954384274,
+          "assd_mm": 24.927189759165334,
+          "components": 75
+        },
+        "2": {
+          "dice": 0.04560572530444798,
+          "volume_relative_error": -0.7987594440817088,
+          "voxels": 12945,
+          "hd95_mm": 87.98424321369191,
+          "assd_mm": 24.896430454750636,
+          "components": 124
+        }
+      }
+    },
+    {
+      "passed": false,
+      "roi_fraction": 0.11974889581853693,
+      "coverage": {
+        "1": 0.9397668371114681,
+        "2": 1
+      },
+      "metrics": {
+        "1": {
+          "dice": 0.2715221763293904,
+          "volume_relative_error": -0.7052354903175453,
+          "voxels": 84221,
+          "hd95_mm": 175.36927734408602,
+          "assd_mm": 29.303143248784707,
+          "components": 66
+        },
+        "2": {
+          "dice": 0.009158301158301158,
+          "volume_relative_error": -0.8595834617586192,
+          "voxels": 15945,
+          "hd95_mm": 103.7459736014775,
+          "assd_mm": 27.716199404946263,
+          "components": 94
+        }
+      }
+    }
+  ]
+}
