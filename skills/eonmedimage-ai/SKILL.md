@@ -117,3 +117,9 @@ solver run, release publication or clinical approval through this audit.
 See docs/AI_PARTIAL_HPC.md for operator-approved cache, precision and
 single-node rank settings. Preserve frozen epochs and never assume CPU
 DDP tests establish CUDA throughput or clinical performance.
+
+## Domain adaptation and bounded window inference
+See docs/AI_CORAL_DISK.md. Keep target development patients separate
+from held-out evaluation, and use explicit local scratch budgets.
+Do not equate alignment loss or a memory estimate with clinical
+accuracy or measured speedup.
