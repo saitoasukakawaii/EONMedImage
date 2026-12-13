@@ -118,7 +118,7 @@ def _prepare_fine(manifest,destination,locator,spec,*,reuse):
         # Reuse validation boxes from the checked localizer receipt. Training
         # cases use the frozen localizer on the image only.
         if spec["strategy"]=="median": q=_box_receipt(im,r["prior_box"],p,ident)
-        elif fingerprint(im) in val_boxes: q=_box_receipt(im,val_boxes[fingerprint(im)],p,ident)
+        elif (key:=fingerprint(im)) in val_boxes: q=_box_receipt(im,val_boxes[key],p,ident)
         else: q=predict_localization(im,root,strategy=spec["strategy"])
         lo,hi,high,fine=_fine_grid(im,q,p,ident,r["prior_box"],spec)
         score=coverage(ref,lo,hi)
@@ -173,6 +173,13 @@ def _checked_training(manifest,directory):
     if r["state"]!="TRAINED_NOT_HELD_OUT_QUALIFIED" or r["contract_sha256"]!=digest(root/"contract.json") or r["fine_data_receipt_sha256"]!=digest(root/"fine-dev"/"receipt.json"):
         raise ValueError("fine training receipt differs")
     dev=root/"fine-dev"/"dataset.json"; cfg=root/"fine-train.json"
+    if json.loads(cfg.read_text())!={**s["fine"],"development_only":True}:
+        raise ValueError("fine training policy differs from frozen study")
+    derived=json.loads((dev.parent/"receipt.json").read_text())
+    expected={"locator":locator[3],"fine_spacing_mm":s["fine_spacing_mm"],
+              "min_development_coverage":s["min_development_coverage"],"max_roi_voxels":s["max_roi_voxels"]}
+    if derived.get("stage")!="BOX_FINE" or derived.get("source_manifest_sha256")!=digest(manifest) or derived.get("manifest_sha256")!=digest(dev) or derived.get("identity")!=expected:
+        raise ValueError("derived fine data receipt differs")
     if not (root/"fine.pt").is_file() or not (root/"fine-model.json").is_file(): raise ValueError("missing frozen fine model")
     # Independently check the derived data manifest and every derived asset.
     dev_cases=load_manifest(dev)
