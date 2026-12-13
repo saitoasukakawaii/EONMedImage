@@ -1,0 +1,22 @@
+name: AI partial label transfer training
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/partial_training.py'
+      - 'tests/test_ai_partial_training.py'
+      - '.github/workflows/ai-partial-training.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  partial-transfer-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_partial_training.py

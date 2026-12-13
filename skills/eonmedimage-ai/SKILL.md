@@ -53,3 +53,10 @@ coverage and unreviewed geometric candidate diagnostics. Never infer
 confirmed absence from missing labels. Flap gap and tear contact
 candidates are not proven anatomy. Wall/thrombus masks must be supplied
 explicitly. Keep all local reports and identifiers private.
+
+## Partial-label development training
+For operator-approved development-only data, annotation declarations,
+training budgets and trusted compatible encoder weights, see
+docs/AI_PARTIAL_TRAINING.md. Unknown structures are not background.
+Do not train on held-out cases, choose patient settings autonomously,
+or claim accuracy from a development receipt. No automatic download.
