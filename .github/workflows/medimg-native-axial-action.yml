@@ -106,7 +106,9 @@ jobs:
             "$CONDA_PREFIX/bin/mpiexec" -n 1 build-native-active/medimg-native-active-multiscale \
               active-evidence active-window active-work 0 1 - 2>&1 | tee native-axial.log
       - name: Independent native directional action and torque operand replay
+        shell: bash
         run: |
+          set -euo pipefail
           python scripts/active_native_discrete_audit.py active-evidence active-work active-window --ranks 1 | tee axial-audit.json
       - name: Preserve exact accepted trial bytes
         if: always()
