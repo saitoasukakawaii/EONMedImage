@@ -15,3 +15,13 @@ Run:
 The predict command writes local evidence; check recomputes the metrics.
 A structural pass is not model accuracy. Review is a separate operator action;
 never set --approve autonomously. See docs/AI_01_15.md.
+
+## Formal research study continuation
+For a pre-existing operator-approved frozen Graz protocol, use the
+local stage plan and independent verify-only audit described in
+docs/AI_FULL_STUDY_EXECUTION.md. For already submitted Slurm jobs,
+follow docs/AI_GRAZ_SLURM_AUDIT.md to register operator-reported IDs
+and reconcile a local accounting snapshot with checked artifacts.
+Never treat an exit code or missing job as permission to submit,
+retry, steal a lock or claim accuracy. Do not launch new experiments
+or choose GPU resource budgets autonomously. Keep all receipts local.
