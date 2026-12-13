@@ -19,11 +19,12 @@ from .cascade_study import _publish_dev,_freeze_config,_model_receipt,_predictor
 from .patch_training import train_patches
 from .localization import coverage,check_geometry
 from .evidence import write_evidence,check_evidence
+from .median_locator import SCHEMA as MEDIAN_SCHEMA,check_median_locator
 
 def _code():
     root=Path(__file__).parent
     return {k:digest(root/k) for k in ("box_cascade.py","global_localizer.py","cascade.py",
-            "cascade_study.py","localization.py","streaming.py","evidence.py")}
+            "cascade_study.py","localization.py","streaming.py","evidence.py","median_locator.py")}
 
 def _spec(doc):
     required={"strategy","fine","fine_spacing_mm","min_development_coverage","min_test_dice",
@@ -51,6 +52,9 @@ def _check_localizer(manifest,directory,strategy):
     if root.is_symlink() or (root/"TRAIN.lock").exists() or any(p.is_symlink() for p in root.iterdir()):
         raise ValueError("unsafe or active localizer")
     c=json.loads((root/"contract.json").read_text())
+    if c.get("schema")==MEDIAN_SCHEMA:
+        if strategy!="median": raise ValueError("statistical locator supports median strategy only")
+        return check_median_locator(manifest,root)
     r=json.loads((root/"training.json").read_text())
     p=c["policy"]; locator_policy(p)
     if c["schema"]!="eonmedimage.ai.global-box.v1" or c["dataset_sha256"]!=digest(manifest) or c["code"]!=locator_code() or r["state"]!="DEVELOPMENT_TRAINED" or r["contract_sha256"]!=digest(root/"contract.json") or r["model_sha256"]!=digest(root/"model.pt") or r["validation_boxes_sha256"]!=digest(root/"validation-boxes.json"):
@@ -241,6 +245,7 @@ def _report(manifest,root,c,s,locator,r,*,reuse,verify_only):
                     if cached.is_symlink() or cached.parent.is_symlink(): raise ValueError("unsafe cached localization")
                     q=json.loads(cached.read_text())
                     _verify_box(im,q,lp,identity,prior)
+                elif s["strategy"]=="median": q=_box_receipt(im,prior,lp,identity)
                 else: q=predict_localization(im,locator[0],strategy=s["strategy"])
                 if fine is None: fine=_predictor(root,"fine",s["fine"],c["device"],s["max_host_bytes"],asset)
                 pred,geo=_whole_grid_prediction(im,q,fine,locator,s)
