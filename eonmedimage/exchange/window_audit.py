@@ -28,8 +28,8 @@ def audit_windows(records,*,port_ids,abs_volume_m3,abs_pressure_pa,abs_work_j,
         a0,a1,b0,b1=(float(r[x]) for x in ('v1_before','v1_after','v0_before','v0_after'))
         if not np.isfinite([a0,a1,b0,b1]).all() or min(a0,a1,b0,b1)<0: raise ValueError('invalid accepted storage')
         if start is None: start=a0+b0
-        if k and abs(a0+b0-previous_total)>global_volume_tol_m3: failures.append({'window':k+1,'kind':'storage continuity'})
-        previous_total=a1+b1
+        if k and max(abs(a0-prev_a),abs(b0-prev_b))>global_volume_tol_m3: failures.append({'window':k+1,'kind':'domain storage continuity'})
+        prev_a,prev_b=a1,b1
         entries=r['ports']
         if len(entries)!=len(port_ids) or {p['id'] for p in entries}!=set(port_ids):
             raise ValueError('missing or duplicate port exchange')

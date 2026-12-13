@@ -58,3 +58,26 @@ def test_dissection_parallel_tears_preserved():
     assert all(x['from']=='TL' and x['to']=='FL1' for x in r['tears'])
     with pytest.raises(ValueError,match='resistance'):
         dissection_graph(d,{'a':1e9},reviewed=True)
+
+
+def test_native_profile_accepts_flux_but_rejects_unrepresented_swirl():
+    from eonmedimage.exchange.profile_projection import project_profile
+    p=np.array([[0,0,0],[.002,0,0],[.002,.002,0],[0,.002,0],[.001,.001,0]])
+    # outward -z; native +z
+    f=np.array([[0,4,1],[1,4,2],[2,4,3],[3,4,0]])
+    u=np.zeros((2,5,3));u[:,4,2]=[.03,.05]
+    kw={'period_s':1.,'profile':{'axis':2,'lower':[0,0,0],'upper':[.002,.002,0]},
+        'max_relative_l2':.01,'max_abs_error_m_s':.001,'velocity_floor_m_s':1e-6}
+    r=project_profile(p,f,[0.,.5],u,**kw)
+    np.testing.assert_allclose([x[1] for x in r['inlet']['flow_rate']['samples']],[.03*4e-6/3,.05*4e-6/3])
+    assert r['max_relative_lumped_l2']<1e-12
+    u[:,4,0]=.01
+    with pytest.raises(ValueError,match='not representable'):
+        project_profile(p,f,[0.,.5],u,**kw)
+
+def test_audit_rejects_domain_swap_hidden_in_total():
+    p=[{'id':1,'v1_out':0.,'v0_in':0.,'p1_pa':1e4,'p0_pa':1e4,'w1_out':0.,'w0_in':0.}]
+    r={'t0':0.,'t1':.01,'v1_before':1e-6,'v1_after':1e-6,'v0_before':2e-6,'v0_after':2e-6,'ports':p}
+    r2={**r,'t0':.01,'t1':.02,'v1_before':2e-6,'v1_after':2e-6,'v0_before':1e-6,'v0_after':1e-6}
+    out=audit_windows([r,r2],port_ids=[1],abs_volume_m3=1e-16,abs_pressure_pa=1e-6,abs_work_j=1e-12)
+    assert not out['passed'] and out['failures'][0]['kind']=='domain storage continuity'
