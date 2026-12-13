@@ -25,12 +25,12 @@ FINE={"strategy":"median","fine":{"model":{"kind":"unet","classes":3,"channels":
     "max_roi_voxels":100_000_000,"max_output_voxels":300_000_000,"max_host_bytes":2_000_000_000,
     "cache_max_bytes":2_000_000_000,"checkpoint_selection":{"candidate_epochs":[5,10,15,20],"include_patch_best":True}}
 
-def _freeze(root,device):
+def _freeze(root,device,max_disk_bytes):
     import copy
     fine=copy.deepcopy(FINE)
     fine["fine"]["policy"]["amp"]=device.startswith("cuda")
     return {"schema":"eonmedimage.ai.expanded-fine-pilot.v1","revision":REV,"split":SPLIT,"roi":ROI,"fine":fine,
-            "device":device,"script_sha256":digest(__file__),
+            "device":device,"max_disk_bytes":max_disk_bytes,"script_sha256":digest(__file__),
             "scope":"exploratory development-only pilot, not the final 40-case study"}
 
 def _clean_selection(r):
@@ -39,14 +39,15 @@ def _clean_selection(r):
                             "cases":[{k:v for k,v in row.items() if k!="case"} for row in a["cases"]]} for a in r["candidates"]]}
 
 def run(workspace,*,stage,device="cpu",reuse=False,max_epochs=None,max_disk_bytes=12_000_000_000):
-    from eonmedimage.ai_pipeline.contracts import resolve_device
+    from eonmedimage.ai_pipeline.contracts import resolve_device,normalize_device
     if stage not in ("prepare","train","evaluate","all","verify"): raise ValueError("explicit stage required")
     if max_epochs is not None and (stage not in ("train","all") or type(max_epochs)is not int or max_epochs<1):
         raise ValueError("bounded epochs only for training stage")
-    device=resolve_device(device) if stage!="verify" else device
+    device=resolve_device(device) if stage!="verify" else normalize_device(device)
     root=Path(workspace).absolute()
     if root.is_symlink(): raise ValueError("unsafe workspace")
-    cfg=_freeze(root,device)
+    if type(max_disk_bytes)is not int or max_disk_bytes<1: raise ValueError("positive disk budget required")
+    cfg=_freeze(root,device,max_disk_bytes)
     if root.exists():
         if not reuse or any(p.is_symlink() for p in root.iterdir()) or json.loads((root/"study.json").read_text())!=cfg:
             raise ValueError("expanded study identity differs")
@@ -58,13 +59,17 @@ def run(workspace,*,stage,device="cpu",reuse=False,max_epochs=None,max_disk_byte
     with lock.open("x") as f:f.write(str(os.getpid()))
     try:
         data=root/"data"; manifest=data/"dataset.json"; loc=root/"locator"; fine_run=root/"run"
-        if stage in ("prepare","all"):
+        if stage=="prepare" or (stage=="all" and (not manifest.is_file() or not (loc/"training.json").is_file())):
             manifest=import_development_subset(cfg["split"],data,overlap_policy="true_lumen_wins",
                  max_disk_bytes=max_disk_bytes,reuse=data.exists() and reuse)
             locator=prepare_median_locator(manifest,cfg["roi"],loc,reuse=loc.exists() and reuse)
         else:
             if not manifest.is_file() or not (loc/"training.json").is_file(): raise ValueError("prepare dataset and locator first")
-            locator=json.loads((loc/"training.json").read_text())
+            from eonmedimage.ai_pipeline.median_locator import check_median_locator
+            _,_,locator,_,_=check_median_locator(manifest,loc,require_pass=False)
+        data_receipt=json.loads((data/"summary.json").read_text())
+        if data_receipt.get("state")!="DATA_READY" or data_receipt.get("dataset_sha256")!=digest(manifest) or data_receipt.get("contract_sha256")!=digest(data/"contract.json"):
+            raise ValueError("prepared subset receipt differs")
         report={"revision":REV,"split_counts":{k:len(v) for k,v in SPLIT.items()},
                 "roi_policy":cfg["roi"],"fine_policy":cfg["fine"],
                 "localization":_clean_selection(locator["development_selection"]),

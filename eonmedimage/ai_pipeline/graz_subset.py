@@ -49,6 +49,9 @@ def import_development_subset(splits,destination,*,overlap_policy,max_disk_bytes
         # The combined manifest is tiny. Remove it before re-verification
         # so an interrupted validation cannot advertise a complete cohort.
         complete.unlink(missing_ok=True)
+        summary_path=root/"summary.json"
+        if summary_path.is_symlink(): raise ValueError("unsafe subset summary")
+        summary_path.unlink(missing_ok=True)
         for split,i in sorted(selected,key=lambda r:r[1]):
             folder=root/f"Case_{i:02d}"
             reused=folder.exists()
@@ -100,6 +103,14 @@ def import_development_subset(splits,destination,*,overlap_policy,max_disk_bytes
         summary={"state":"DATA_READY","revision":REV,"dataset_sha256":digest(complete),
                  "contract_sha256":digest(root/"contract.json"),"complete_cases":len(rows),
                  "cases":receipts,"scope":"exploratory development-only cohort; no final test access"}
-        dump_json(root/"summary.json",summary)
+        dump_json(summary_path,summary)
         return complete
+    except Exception as exc:
+        # A partial directory can be resumed, but must not advertise a
+        # complete cohort or preserve a stale scientific-success receipt.
+        (root/"dataset.json").unlink(missing_ok=True)
+        if not (root/"summary.json").is_symlink():
+            dump_json(root/"summary.json",{"state":"INCOMPLETE","revision":REV,
+                "complete_cases":len(rows),"cases":receipts,"error_type":type(exc).__name__})
+        raise
     finally: lock.unlink(missing_ok=True)

@@ -1,0 +1,58 @@
+name: AI expanded public CTA development experiment
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/graz_subset.py'
+      - 'scripts/ai_graz_expanded_fine.py'
+      - 'tests/test_ai_expanded_graz.py'
+      - '.github/workflows/ai-expanded-graz.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ai-expanded-graz-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  expanded-graz-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[medical,test]' 'monai>=1.3,<2'
+      - run: python -m pytest -q tests/test_ai_expanded_graz.py
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+  real-expanded-graz-fine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[medical,test]' 'monai>=1.3,<2'
+      - name: Import pinned 18-case subset, fit and check statistical locator
+        run: python scripts/ai_graz_expanded_fine.py --workspace "$RUNNER_TEMP/eon-expanded" --stage prepare --out preparation-receipt.json
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+      - name: Run bounded training and original-grid scoring
+        run: python scripts/ai_graz_expanded_fine.py --workspace "$RUNNER_TEMP/eon-expanded" --stage all --reuse --out expanded-fine-receipt.json
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expanded-public-cta-numeric-receipts
+          path: |
+            preparation-receipt.json
+            expanded-fine-receipt.json
+          if-no-files-found: warn
+          retention-days: 30
