@@ -62,7 +62,7 @@ def prepare_study(destination,*,python,preprocess_executable,train_executable,
         root.mkdir(parents=True); dump_json(root/"contract.json",contract)
     return root
 
-def _contract(root):
+def _contract(root,*,probe=True):
     root=Path(root).absolute()
     if root.is_symlink() or any(p.is_symlink() for p in root.iterdir()): raise ValueError("unsafe study directory")
     c=json.loads((root/"contract.json").read_text())
@@ -76,7 +76,7 @@ def _contract(root):
         raise ValueError("checkpoint implementation changed")
     if c["evaluation_implementation_sha256"]!=digest(Path(__file__).with_name("nnunet_evaluation.py")):
         raise ValueError("evaluation implementation changed")
-    if probe_runtime(c["python"],c["device"],packages=["nnunetv2","SimpleITK"])!=c["runtime"]:
+    if probe and probe_runtime(c["python"],c["device"],packages=["nnunetv2","SimpleITK"])!=c["runtime"]:
         raise ValueError("study runtime identity changed")
     return root,c
 
@@ -117,14 +117,33 @@ def prepare_data(directory,*,reuse=False):
         outcome=import_full_graz(FULL_SPLIT,dataset,overlap_policy=c["overlap_policy"],reuse=reuse and dataset.exists(),max_image_bytes=c["max_image_bytes"],max_voxels=c["max_voxels"])
         if not outcome["passed"]: raise ValueError("full Graz import incomplete")
         manifest=dataset/"dataset.json"; _same_split(manifest)
-        # No implicit recovery of a partially preprocessed folder.
-        export_nnunet(manifest,root/"export",dataset_id=c["dataset_id"],name=c["dataset_name"],labels=LABELS,channel_name="CT")
-        (root/"preprocessed").mkdir(); (root/"results").mkdir()
+        # Preserve a verified raw export if preprocessing was interrupted.
+        # Never overwrite or trust partial native preprocessing products.
+        export=root/"export"; export_receipt=root/"export-inventory.json"
+        if export.exists() or export.is_symlink():
+            if not reuse or export.is_symlink() or not export_receipt.is_file() or export_receipt.is_symlink():
+                raise ValueError("existing export lacks an approved frozen inventory")
+            saved=json.loads(export_receipt.read_text())
+            if saved!={"dataset_sha256":digest(manifest),"export_sha256":inventory_digest(export)}:
+                raise ValueError("existing export identity changed")
+            if json.loads((export/"receipt.json").read_text())["dataset_manifest_sha256"]!=digest(manifest):
+                raise ValueError("export source manifest differs")
+        else:
+            if export_receipt.exists() or export_receipt.is_symlink():
+                raise ValueError("orphan export inventory; inspect locally")
+            export_nnunet(manifest,export,dataset_id=c["dataset_id"],name=c["dataset_name"],labels=LABELS,channel_name="CT")
+            dump_json(export_receipt,{"dataset_sha256":digest(manifest),"export_sha256":inventory_digest(export)})
+        for directory in (root/"preprocessed",root/"results"):
+            if directory.is_symlink() or (directory.exists() and (not directory.is_dir() or any(directory.iterdir()))):
+                raise ValueError("partial native preprocessing/results: stop the old job, inspect and archive explicitly; verified export retained")
+            directory.mkdir(exist_ok=True)
         argv=[c["preprocess_executable"],"-d",str(c["dataset_id"]),"--verify_dataset_integrity",
               "-overwrite_target_spacing",*[str(c["spacing_mm"])]*3,
               "-overwrite_plans_name",c["plans_name"],"-gpu_memory_target",str(c["gpu_memory_gib"]),
               "-c","3d_fullres","-np",str(c["preprocess_workers"]),"-npfp",str(c["preprocess_workers"])]
-        _execute(argv,root,root/"preprocess.log",c)
+        attempt=1
+        while (root/f"preprocess-attempt-{attempt:04d}.log").exists(): attempt+=1
+        _execute(argv,root,root/f"preprocess-attempt-{attempt:04d}.log",c)
         ds=f"Dataset{c['dataset_id']:03d}_{c['dataset_name']}"
         pre=root/"preprocessed"/ds
         plans=json.loads((pre/(c["plans_name"]+".json")).read_text())
@@ -206,7 +225,7 @@ def run_trainer(directory,trainer,*,resume_checkpoint_sha256=None):
     finally: lock.unlink(missing_ok=True)
 
 
-def evaluate_study(directory,*,reuse=False):
+def evaluate_study(directory,*,reuse=False,verify_only=False):
     """Only score the frozen final eight cases after BOTH training runs finish.
 
     The test gate is frozen before preprocessing, not selected by the results.
@@ -217,8 +236,8 @@ def evaluate_study(directory,*,reuse=False):
     from .experiments import compare_studies
     from .nnunet_evaluation import RawNNUNetEvidenceBackend
     import sys
-    root,c=_contract(directory)
-    if not Path(sys.executable).samefile(c["python"]):
+    root,c=_contract(directory,probe=not verify_only)
+    if not verify_only and not Path(sys.executable).samefile(c["python"]):
         raise ValueError("evaluate with the frozen nnU-Net interpreter")
     data=json.loads((root/"data-receipt.json").read_text())
     manifest=root/"graz"/"dataset.json"
@@ -240,15 +259,18 @@ def evaluate_study(directory,*,reuse=False):
     lock=root/"EVAL.lock"
     with lock.open("x") as f: f.write(str(os.getpid()))
     try:
-        os.environ.update({k:v for k,v in _env(root).items() if k.startswith("nnUNet") or k in ("HF_HUB_OFFLINE","TRANSFORMERS_OFFLINE")})
+        if not verify_only:
+            os.environ.update({k:v for k,v in _env(root).items() if k.startswith("nnUNet") or k in ("HF_HUB_OFFLINE","TRANSFORMERS_OFFLINE")})
         reports={}
         for name,doc in docs.items():
             cfg=root/f"{name}-inference.json"
             if cfg.exists():
-                if not reuse or json.loads(cfg.read_text())!=doc: raise ValueError("inference configuration changed")
+                if not (reuse or verify_only) or json.loads(cfg.read_text())!=doc: raise ValueError("inference configuration changed")
+            elif verify_only: raise ValueError("missing frozen inference configuration")
             else: dump_json(cfg,doc)
             reports[name]=run_cohort(manifest,cfg,root/f"{name}-test",device=c["device"],
-                                    min_dice=c["min_dice"],min_cases=8,min_reference_cases=8,reuse=reuse,registry=RawNNUNetEvidenceBackend())
+                                    min_dice=c["min_dice"],min_cases=8,min_reference_cases=8,reuse=reuse,verify_only=verify_only,
+                                    registry=None if verify_only else RawNNUNetEvidenceBackend())
         paired=compare_studies(manifest,root/f"{TRAINERS[0]}-test",
                                {"topology":root/f"{TRAINERS[1]}-test"},bootstrap_samples=2000,seed=19)
         result={"schema":"eonmedimage.ai.graz-study.result.v1",
@@ -256,6 +278,6 @@ def evaluate_study(directory,*,reuse=False):
                 "variants":reports,"paired":paired,
                 "passed":all(r["passed"] for r in reports.values()) and paired["passed"],
                 "scope":"prespecified public TL/FL test comparison; not external or clinical qualification"}
-        dump_json(root/"study-result.json",result)
+        if not verify_only: dump_json(root/"study-result.json",result)
         return result
     finally: lock.unlink(missing_ok=True)
