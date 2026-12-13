@@ -1,0 +1,25 @@
+name: AI dissection annotation and candidate audit
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/dissection_research.py'
+      - 'eonmedimage/ai_pipeline/__main__.py'
+      - 'eonmedimage/ai_pipeline/interactive.py'
+      - 'tests/test_ai_dissection_research.py'
+      - '.github/workflows/ai-dissection-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dissection-research-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_dissection_research.py
+      - run: python -m eonmedimage.ai_pipeline interactive --help
+      - run: python -m eonmedimage.ai_pipeline dissection-research --help
