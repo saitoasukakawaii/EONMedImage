@@ -17,7 +17,7 @@ def _atomic(path,obj):
     fd,tmp=tempfile.mkstemp(prefix=".ledger-",dir=path.parent); os.close(fd)
     try:
         dump_json(tmp,obj)
-        with open(tmp,"rb") as stream: os.fsync(stream.fileno())
+        with open(tmp,"r+b") as stream: os.fsync(stream.fileno())
         os.replace(tmp,path)
     finally:
         Path(tmp).unlink(missing_ok=True)

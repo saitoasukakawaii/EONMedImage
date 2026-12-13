@@ -41,7 +41,7 @@ def main():
         for split,ids in PILOT_SPLIT.items():
             for i in ids:
                 stage=root/f"raw-{i}"
-                import_graz({s:[i] if s==split else [] for s in PILOT_SPLIT},stage,overlap_policy="true_lumen_wins")
+                import_graz({s:[i] if s==split else [] for s in PILOT_SPLIT},stage,overlap_policy="true_lumen_wins",max_image_bytes=800_000_000,max_voxels=300_000_000)
                 case=load_manifest(stage/"dataset.json")[0]
                 image,ref=case.load(); x,y=reduced(image,ref)
                 folder=root/case.id; folder.mkdir()
@@ -70,7 +70,7 @@ def main():
                 # Empty/failed foreground predictions are retained as such, never hidden.
                 e=write_evidence(root/f"{name}-{c.id}",image,pred,spec,ground_truth=ref,configuration={"pilot":True,"spacing_mm":3.})
                 r=check_evidence(e)
-                cases.append({"case":c.id,"dice":{k:v["dice"] for k,v in r["metrics"].items()},
+                cases.append({"case_index":len(cases)+1,"dice":{k:v["dice"] for k,v in r["metrics"].items()},
                               "predicted_voxels":{k:v["voxels"] for k,v in r["metrics"].items()},
                               "structural_gate":r["passed"]})
             outcomes[name]={"history":train["history"],"test_cases":cases}
@@ -78,5 +78,9 @@ def main():
         result={"state":"EXECUTED_NOT_ACCURACY_QUALIFIED","public_revision":REV,"spacing_mm":3.,
                 "split_counts":{k:len(v) for k,v in PILOT_SPLIT.items()},"models":outcomes,
                 "scope":"actual public CTA reduced-grid two-epoch CPU patch pilot, not nnU-Net, full cohort or clinical accuracy"}
+        # Aggregate by class; retain every attempted held-out score.
+        for value in outcomes.values():
+            value["mean_dice"]={k:float(np.mean([r["dice"][k] for r in value["test_cases"]]))
+                                for k in ("1","2")}
         dump_json(args.out,result); print(json.dumps(result,allow_nan=False),flush=True)
 if __name__=="__main__": main()

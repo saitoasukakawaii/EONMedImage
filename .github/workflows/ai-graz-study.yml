@@ -1,0 +1,48 @@
+name: AI 61-70 prospective Graz study
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/graz_study.py'
+      - 'scripts/ai_graz_pilot.py'
+      - 'scripts/ai_graz_study.py'
+      - 'tests/test_ai_graz_study.py'
+      - '.github/workflows/ai-graz-study.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ai-graz-study-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  study-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_graz_study.py
+      - run: python scripts/ai_graz_study.py --help
+  real-graz-cpu-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[medical,test]' 'monai>=1.3,<2'
+      - name: Train two small models and score public development-only holdout
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+        run: python scripts/ai_graz_pilot.py --out pilot-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: public-graz-pilot-numeric-receipt
+          path: pilot-receipt.json
+          retention-days: 30
