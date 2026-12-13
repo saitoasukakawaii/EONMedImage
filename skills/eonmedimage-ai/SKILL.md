@@ -95,3 +95,8 @@ See docs/AI_PARTIAL_RESUME.md for explicit v2 policies, EMA and physical
 geometry objectives. Use only approved development patients and local
 resources. Preserve complete epochs and never steal locks; unknown
 structures and teacher confidence are not verified labels.
+
+## Matched v2 ablations
+See docs/AI_RESUME_ABLATION.md for operator-approved resources and
+bounded resumable arms. Never submit jobs or remove locks autonomously;
+compare common development objectives separately from held-out accuracy.
