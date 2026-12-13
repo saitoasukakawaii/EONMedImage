@@ -37,6 +37,7 @@ def main(argv=None):
     a=sub.add_parser('dissection-interfaces'); a.add_argument('directory'); a.add_argument('output')
     a=sub.add_parser('dissection-tet'); a.add_argument('directory'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('dissection-plc'); a.add_argument('directory'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('prepare-fsi'); a.add_argument('directory'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('reference-evaluate'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-import'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-plane'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
@@ -117,6 +118,9 @@ def main(argv=None):
             mesh,audit=smooth_joint(mesh,spec['boundary_rules'],**spec.get('smoothing',{}))
             report=remesh_tetgen(mesh,spec['boundary_rules'],args.output,**spec.get('tetgen',{}))
             print(json.dumps({'smoothing':audit,'remesh':report},indent=2)); return 0
+        if c=='prepare-fsi':
+            from .exchange.fsi_workflow import prepare_fsi
+            prepare_fsi(args.directory,_json(args.spec),args.output); return 0
         if c=='reference-evaluate':
             from .dataset_validation import evaluate
             with open(args.output,'x',encoding='utf-8') as f:
