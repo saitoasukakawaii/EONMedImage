@@ -15,7 +15,7 @@ from ..vascular.paths import VesselPath
 from ..vascular.tree import Branch, validate_tree
 from .bundle import digest,dump_json
 
-NATIVE_REVISION='2515d1f1d9487499c12ac8f14ae8bebbd9868ba6'
+NATIVE_REVISION='bf0c7bb99e3207eb3f0b4db32e06dcc5afbf2c50'
 
 
 def _positive(value,name):
@@ -116,7 +116,7 @@ def native_config(network,*,reviewed,reference_pressure_pa,external_pressure_pa,
             raise ValueError('native uniform-grid geometry budget exceeded; refine max_dx_m: '+b['id'])
         v={'label':b['id'],'sn':nodes[b['from_node']],'tn':nodes[b['to_node']],
            'L':float(x[-1]),'M':M,'xLists':xi.tolist(),'RLists':ri.tolist(),'E':E,
-           'vesselType':'artery','Pd':float(reference_pressure_pa-external_pressure_pa),
+           'vesselType':'artery','wellBalancedArtery':True,'Pd':float(reference_pressure_pa-external_pressure_pa),
            'Pext':float(external_pressure_pa),'gamma_profile':2,**law}
         if b['parent'] is None: v['inlet']='external'
         if b['outlet_tag'] is not None: v['outletType']='external'

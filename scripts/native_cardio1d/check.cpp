@@ -36,6 +36,7 @@ int main(int argc,char** argv) try {
     auto still=net.trialWindow(dt,rest,.6);
     double maxRest=0;
     for(auto q:still.ports) maxRest=std::max(maxRest,std::abs(q.outwardVolume));
+    std::cout<<std::setprecision(17)<<"REST_DIAGNOSTIC max_transfer_m3="<<maxRest<<" volume_change_m3="<<still.volumeAfter-V0<<std::endl;
     if(maxRest>1e-15 || std::abs(still.volumeAfter-V0)>1e-12*V0)
         throw std::runtime_error("native reference rest state changed");
     net.rollback();
