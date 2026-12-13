@@ -24,13 +24,15 @@ from .median_locator import SCHEMA as MEDIAN_SCHEMA,check_median_locator
 def _code():
     root=Path(__file__).parent
     return {k:digest(root/k) for k in ("box_cascade.py","global_localizer.py","cascade.py",
-            "cascade_study.py","localization.py","streaming.py","evidence.py","median_locator.py")}
+            "cascade_study.py","localization.py","streaming.py","evidence.py","median_locator.py","patch_sampling.py","volume_cache.py")}
 
 def _spec(doc):
     required={"strategy","fine","fine_spacing_mm","min_development_coverage","min_test_dice",
               "max_roi_voxels","max_output_voxels","max_host_bytes"}
-    if not isinstance(doc,dict) or set(doc)!=required or doc["strategy"] not in ("median","learned"):
+    if not isinstance(doc,dict) or not required<=set(doc) or set(doc)-required-{"cache_max_bytes"} or doc["strategy"] not in ("median","learned"):
         raise ValueError("explicit frozen locator strategy and fine policy required")
+    if "cache_max_bytes" in doc and (type(doc["cache_max_bytes"])is not int or doc["cache_max_bytes"]<1):
+        raise ValueError("positive cache disk budget required")
     fine=doc["fine"]
     if set(fine)!={"model","policy"} or fine["model"].get("classes")!=3 or fine["policy"]["loss"].get("thin_ids"):
         raise ValueError("fine model must use explicit background/TL/FL classes")
@@ -136,6 +138,19 @@ def _prepare_fine(manifest,destination,locator,spec,*,reuse):
               "min_development_coverage":spec["min_development_coverage"],"max_roi_voxels":spec["max_roi_voxels"]}
     return _publish_dev(destination,cases,digest(manifest),"BOX_FINE",producer,identity,reuse=reuse)
 
+def _fine_config(root,dev,spec,*,reuse):
+    """Optional checked local cache, built only from derived development data."""
+    cfg={**spec["fine"]}
+    if "cache_max_bytes" in spec:
+        from .volume_cache import build_cache
+        cache=root/"fine-cache"
+        if not cache.exists():
+            build_cache(dev,cache,max_bytes=spec["cache_max_bytes"])
+        elif not reuse or cache.is_symlink():
+            raise ValueError("unsafe or unexpected fine cache")
+        cfg["cache_dir"]=str(cache)
+    return _freeze_config(root,"fine",cfg)
+
 def train_box_cascade(manifest,localizer,specification,directory,*,device="cpu",reuse=False):
     spec=json.loads(Path(specification).read_text()); _spec(spec)
     device=resolve_device(device); locator=_check_localizer(manifest,localizer,spec["strategy"])
@@ -151,7 +166,7 @@ def train_box_cascade(manifest,localizer,specification,directory,*,device="cpu",
     with lock.open("x") as f: f.write(str(os.getpid()))
     try:
         dev=_prepare_fine(manifest,root/"fine-dev",locator,spec,reuse=reuse)
-        config=_freeze_config(root,"fine",spec["fine"])
+        config=_fine_config(root,dev,spec,reuse=reuse)
         train_patches(dev,config,root/"fine-run",device=device,resume=reuse)
         record=_model_receipt(root,"fine",dev,config,device)
         result={"state":"TRAINED_NOT_HELD_OUT_QUALIFIED","contract_sha256":digest(root/"contract.json"),
@@ -177,7 +192,9 @@ def _checked_training(manifest,directory):
     if r["state"]!="TRAINED_NOT_HELD_OUT_QUALIFIED" or r["contract_sha256"]!=digest(root/"contract.json") or r["fine_data_receipt_sha256"]!=digest(root/"fine-dev"/"receipt.json"):
         raise ValueError("fine training receipt differs")
     dev=root/"fine-dev"/"dataset.json"; cfg=root/"fine-train.json"
-    if json.loads(cfg.read_text())!={**s["fine"],"development_only":True}:
+    expected_config={**s["fine"],"development_only":True}
+    if "cache_max_bytes" in s: expected_config["cache_dir"]=str(root/"fine-cache")
+    if json.loads(cfg.read_text())!=expected_config:
         raise ValueError("fine training policy differs from frozen study")
     derived=json.loads((dev.parent/"receipt.json").read_text())
     expected={"locator":locator[3],"fine_spacing_mm":s["fine_spacing_mm"],
@@ -189,6 +206,13 @@ def _checked_training(manifest,directory):
     dev_cases=load_manifest(dev)
     if {a.id:(a.group,a.split) for a in dev_cases}!={a.id:(a.group,a.split) for a in load_manifest(manifest,verify=False) if a.split!="test"}:
         raise ValueError("fine development case split differs")
+    if "cache_max_bytes" in s:
+        cache=root/"fine-cache"
+        tc=json.loads((root/"fine-run"/"contract.json").read_text())
+        if cache.is_symlink() or tc["cache_sha256"]!=digest(cache/"manifest.json"):
+            raise ValueError("fine cache manifest differs")
+        from .volume_cache import CachedCase
+        for a in dev_cases: CachedCase(cache,dev,a.id)
     record=_model_receipt(root,"fine",dev,cfg,c["device"])
     if record!=r["fine_model"]: raise ValueError("fine model receipt differs")
     return root,c,s,locator,r
