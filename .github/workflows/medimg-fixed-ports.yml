@@ -1,0 +1,31 @@
+name: MEDIMG fixed pressure ports
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/fixed_ports.py'
+      - 'eonmedimage/exchange/coupling_ledger.py'
+      - 'tests/test_medimg_fixed_ports.py'
+      - 'tests/test_medimg_coupling_ledger.py'
+      - '.github/workflows/medimg-fixed-ports.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verified-mesh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh
+      - run: python -m pytest -q tests/test_medimg_fixed_ports.py tests/test_medimg_coupling_ledger.py
+        env:
+          MEDIMG_FIXED_PORT_RUNTIME: '1'
