@@ -43,7 +43,85 @@ def main(argv=None):
     a.add_argument("--min-groups",required=True,type=int); a.add_argument("--min-dice",required=True,type=float)
     a=sub.add_parser("measure-tear"); a.add_argument("mask"); a.add_argument("spec"); a.add_argument("--approve",action="store_true")
     a=sub.add_parser("qualify-patient-flow"); a.add_argument("evidence"); a.add_argument("handoff"); a.add_argument("execution"); a.add_argument("measurement"); a.add_argument("spec")
+    a=sub.add_parser("train-patches"); a.add_argument("dataset"); a.add_argument("spec"); a.add_argument("output"); a.add_argument("--device",default="cpu"); a.add_argument("--resume",action="store_true"); a.add_argument("--max-epochs",type=int)
+    a=sub.add_parser("export-patch-model"); a.add_argument("training_dir"); a.add_argument("output")
+    a=sub.add_parser("create-training-job"); a.add_argument("spec"); a.add_argument("output")
+    a=sub.add_parser("execute-training-job"); a.add_argument("job"); a.add_argument("sha256")
+    a=sub.add_parser("create-ablation-jobs"); a.add_argument("spec"); a.add_argument("output")
+    a=sub.add_parser("compare-studies"); a.add_argument("dataset"); a.add_argument("spec")
+    a=sub.add_parser("audit-annotations"); a.add_argument("dataset"); a.add_argument("annotation_spec"); a.add_argument("--thin-ids",nargs="+",type=int,required=True); a.add_argument("--min-groups",type=int,default=1)
+    a=sub.add_parser("assemble-annotations"); a.add_argument("image"); a.add_argument("spec"); a.add_argument("output")
+    a=sub.add_parser("describe-tears"); a.add_argument("dissection"); a.add_argument("--approve",action="store_true")
+    a=sub.add_parser("geometry-sensitivity"); a.add_argument("baseline"); a.add_argument("spec"); a.add_argument("--approve",action="store_true")
+    a=sub.add_parser("fsi-sensitivity"); a.add_argument("spec")
+    a=sub.add_parser("prepare-multiscale"); a.add_argument("evidence"); a.add_argument("spec"); a.add_argument("output")
+    a=sub.add_parser("check-multiscale"); a.add_argument("evidence"); a.add_argument("directory")
+    a=sub.add_parser("audit-release"); a.add_argument("spec")
     args=p.parse_args(argv)
+    if args.command=="train-patches":
+        from .patch_training import train_patches
+        r=train_patches(args.dataset,args.spec,args.output,device=args.device,resume=args.resume,max_epochs_this_run=args.max_epochs)
+        print(json.dumps(r,allow_nan=False)); return 0
+    if args.command=="export-patch-model":
+        from .patch_training import export_patch_model
+        print(json.dumps(export_patch_model(args.training_dir,args.output),allow_nan=False)); return 0
+    if args.command in ("create-training-job","create-ablation-jobs"):
+        from .jobs import create_training_job,create_ablation_jobs
+        fn=create_training_job if args.command=="create-training-job" else create_ablation_jobs
+        fn(args.output,**json.loads(Path(args.spec).read_text())); return 0
+    if args.command=="execute-training-job":
+        from .jobs import execute_training_job
+        print(json.dumps(execute_training_job(args.job,args.sha256),allow_nan=False)); return 0
+    if args.command=="compare-studies":
+        from .experiments import compare_studies
+        r=compare_studies(args.dataset,**json.loads(Path(args.spec).read_text()))
+        print(json.dumps(r,allow_nan=False)); return 0 if r["passed"] else 2
+    if args.command=="audit-annotations":
+        from .annotations import audit_annotation_coverage
+        r=audit_annotation_coverage(args.dataset,args.annotation_spec,thin_ids=args.thin_ids,min_groups_per_split=args.min_groups)
+        print(json.dumps(r,allow_nan=False)); return 0 if r["passed"] else 2
+    if args.command=="assemble-annotations":
+        from .annotations import assemble_annotations
+        from ..io.volume import write_volume
+        from ..exchange.bundle import dump_json
+        import os,tempfile
+        doc=json.loads(Path(args.spec).read_text())
+        masks={k:read_volume(v,"mask") for k,v in doc.pop("masks").items()}
+        label,r=assemble_annotations(read_volume(args.image),masks,**doc)
+        dest=Path(args.output).absolute()
+        if dest.exists() or dest.is_symlink(): raise FileExistsError(dest)
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".eon-annotation-",dir=dest.parent) as d:
+            stage=Path(d)/"annotation"; stage.mkdir()
+            write_volume(label,stage/"labels.npz"); dump_json(stage/"receipt.json",r)
+            if dest.exists() or dest.is_symlink(): raise FileExistsError(dest)
+            os.rename(stage,dest)
+        return 0
+    if args.command=="describe-tears":
+        from ..exchange.dissection import load_dissection
+        from .tear_geometry import describe_tears
+        print(json.dumps(describe_tears(load_dissection(args.dissection),reviewed=args.approve),allow_nan=False)); return 0
+    if args.command=="geometry-sensitivity":
+        from .geometry_sensitivity import geometry_sensitivity
+        from ..vascular.paths import VesselPath
+        doc=json.loads(Path(args.spec).read_text())
+        path=VesselPath(**doc.pop("path"))
+        variants={k:read_volume(v,"mask") for k,v in doc.pop("variants").items()}
+        r=geometry_sensitivity(read_volume(args.baseline,"mask"),variants,path,reviewed=args.approve,**doc)
+        print(json.dumps(r,allow_nan=False)); return 0
+    if args.command=="fsi-sensitivity":
+        from .fsi_sensitivity import compare_fsi_variants
+        print(json.dumps(compare_fsi_variants(**json.loads(Path(args.spec).read_text())),allow_nan=False)); return 0
+    if args.command=="prepare-multiscale":
+        from .multiscale_handoff import prepare_multiscale
+        prepare_multiscale(args.evidence,destination=args.output,**json.loads(Path(args.spec).read_text())); return 0
+    if args.command=="check-multiscale":
+        from .multiscale_handoff import check_multiscale
+        print(json.dumps(check_multiscale(args.evidence,args.directory),allow_nan=False)); return 0
+    if args.command=="audit-release":
+        from .release import audit_release
+        r=audit_release(json.loads(Path(args.spec).read_text()))
+        print(json.dumps(r,allow_nan=False)); return 0 if r["passed"] else 2
     if args.command=="probe-runtime":
         from .runtime import probe_runtime
         print(json.dumps(probe_runtime(args.python,args.device,packages=args.packages))); return 0
