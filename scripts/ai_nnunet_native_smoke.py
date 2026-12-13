@@ -43,7 +43,7 @@ def main():
         pre=root/"preprocessed";results=root/"results";pre.mkdir();results.mkdir()
         ext=Path(__file__).resolve().parents[1]/"eonmedimage"/"nnunet_ext"
         os.environ.update({"nnUNet_raw":str(export),"nnUNet_preprocessed":str(pre),"nnUNet_results":str(results),
-                           "nnUNet_extTrainer":str(ext),"nnUNet_compile":"false","nnUNet_n_proc_DA":"0",
+                           "nnUNet_extTrainer":str(ext),"nnUNet_compile":"false","nnUNet_n_proc_DA":"1",
                            "nnUNet_def_n_proc":"1","HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"})
         exe=shutil.which("nnUNetv2_plan_and_preprocess")
         if exe is None: raise RuntimeError("actual upstream preprocessing executable missing")
@@ -56,6 +56,10 @@ def main():
         plans=prep/"EONIsoPlans.json";plan_sha=digest(plans)
         spacing=json.loads(plans.read_text())["configurations"]["3d_fullres"]["spacing"]
         assert np.allclose(spacing,[1.2]*3,rtol=0,atol=1e-6)
+        # The planner passes the DA process setting to torch.set_num_threads;
+        # it must be positive during planning. Zero is supported by the
+        # trainer for synchronous augmentation only after preprocessing.
+        os.environ["nnUNet_n_proc_DA"]="0"
         # Import actual upstream after environment initialization.
         from nnunetv2.run.run_training import get_trainer_from_args
         from nnunetv2.utilities.checkpoints import read_checkpoint_metadata

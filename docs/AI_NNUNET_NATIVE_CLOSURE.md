@@ -40,3 +40,13 @@ training result, sufficient training schedule, or clinical benchmark.
 Only numeric synthetic receipts are uploaded. No repeated public
 CTA experiment is requested by this dedicated workflow. The ongoing
 expanded CTA run is left unchanged.
+
+## First native smoke execution and correction
+
+Job 151123843686 completed native dataset integrity and fingerprint extraction,
+but the planner failed before training: static_estimate_VRAM_usage passes
+nnUNet_n_proc_DA to torch.set_num_threads, which rejects zero. Set the
+planner environment to one positive thread, then use synchronous (zero
+worker) augmentation only after native preprocessing. This repairs the
+observed configuration failure without changing the scientific gate.
+No native trained-model inference success is claimed until the new CI passes.
