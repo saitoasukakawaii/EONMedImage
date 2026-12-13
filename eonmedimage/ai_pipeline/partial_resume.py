@@ -19,14 +19,15 @@ import torch
 from ..exchange.bundle import digest, dump_json
 from .contracts import resolve_device
 from .geometry_loss import geometry_terms
-from .partial_training import DissectionNet, PointwiseLoRA, configure_transfer, partial_loss, _development, LABELS
+from .partial_training import DissectionNet, PointwiseLoRA, configure_transfer, partial_loss, LABELS
+from .partial_data import development as _development, load_case
 from .partial_pseudo import pseudo_loss
 from .patch_training import _patches
 
 SCHEMA = "eonmedimage.ai.partial-resume.v2"
 CODE = ("partial_resume.py", "partial_training.py", "partial_pseudo.py",
         "geometry_loss.py", "multiscale.py", "patch_training.py", "patch_sampling.py",
-        "dataset.py", "contracts.py", "dissection_research.py")
+        "dataset.py", "contracts.py", "dissection_research.py", "partial_data.py")
 BASE = {"channels", "transfer", "patch_size", "patches_per_case", "epochs", "learning_rate",
         "mean", "std", "seed", "foreground_fraction", "max_case_voxels", "dice_weight",
         "thin_weight", "min_positive_train_groups"}
@@ -388,9 +389,10 @@ def run_epochs(root,sha,*,max_epochs):
                 student.train(training)
                 rng = np.random.default_rng(np.random.SeedSequence([p["seed"],epoch if training else 0,int(training)]))
                 for case in (k for k in cases if k.split == split):
-                    image,ref = case.load()
+                    image,ref = load_case(case)
                     ex = torch.tensor([c["flags"][case.id]],dtype=torch.bool,device=device)
-                    for a,b in _patches(image,ref,patch_policy,rng,validation=not training):
+                    local_policy = patch_policy if ref.data.any() else {**patch_policy,"foreground_fraction":0.}
+                    for a,b in _patches(image,ref,local_policy,rng,validation=not training):
                         if not b.any() and not ex[:,1:].any():
                             continue
                         x,y = torch.from_numpy(a).to(device),torch.from_numpy(b).to(device)
