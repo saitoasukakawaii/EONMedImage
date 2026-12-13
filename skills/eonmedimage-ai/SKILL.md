@@ -78,3 +78,9 @@ See docs/AI_QUALIFICATION_ABLATION.md. Require explicitly supplied
 trusted weights, image-only prompts and approved study protocol.
 Do not download assets, synthesize prompts from references, silently
 rerun failed experiments or claim full GPU/clinical validation.
+
+## Thin structures and pseudo-label development
+See docs/AI_THIN_INSTANCES.md for candidate-derived physical ROIs,
+exhaustive-reference instance matching and partial-label-aware pseudo
+supervision. Never infer exhaustive tears from lumen-only annotations
+or treat teacher confidence as reviewed anatomy.
