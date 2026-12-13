@@ -84,3 +84,8 @@ See docs/AI_THIN_INSTANCES.md for candidate-derived physical ROIs,
 exhaustive-reference instance matching and partial-label-aware pseudo
 supervision. Never infer exhaustive tears from lumen-only annotations
 or treat teacher confidence as reviewed anatomy.
+
+## Site stratification and geometry objectives
+See docs/AI_SITE_GEOMETRY_LOSS.md. Keep failed case scores and
+patient-group coverage visible. Physical voxel proxy losses are not
+differentiable mesh reconstruction or clinical/solver qualification.
