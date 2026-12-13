@@ -74,33 +74,22 @@ class CachedCase:
         return ImageVolume(self.image[sl],spatial),ImageVolume(self.label[sl],spatial,"label")
 
 
+    def sampling_index(self,block=1_000_000,*,by_class=False,max_index_bytes=64_000_000):
+        from .patch_sampling import ForegroundIndex
+        return ForegroundIndex.build(self.label,block=block,by_class=by_class,max_index_bytes=max_index_bytes)
+
     def label_inventory(self,block=1_000_000):
-        if type(block)is not int or block<1: raise ValueError("positive chunk size required")
-        flat=self.label.reshape(-1); ids=set(); counts=[]
-        for start in range(0,flat.size,block):
-            a=flat[start:start+block]
-            ids.update(map(int,np.unique(a))); counts.append(int(np.count_nonzero(a)))
-        if not counts or not sum(counts) or min(ids)<0: raise ValueError("invalid cached labels")
-        return ids,np.cumsum(counts,dtype=np.int64)
+        """Compatibility view for callers inspecting the foreground inventory."""
+        index=self.sampling_index(block)
+        return set(index.ids),index.foreground.copy()
 
     def patches(self,policy,rng,*,validation,inventory=None,block=1_000_000):
-        shape=np.asarray(self.image.shape); size=np.asarray(policy["patch_size"])
-        if np.any(size>shape): raise ValueError("case smaller than patch")
-        if policy["loss"]["kind"]=="vascular" and policy["loss"].get("topology_weight",.3)>0:
-            s=self.spatial.spacing
-            if max(s)/min(s)>1.2: raise ValueError("topology loss requires near-isotropic patches")
-        cum=(inventory if inventory is not None else self.label_inventory(block))[1]
-        flat=self.label.reshape(-1)
-        for _ in range(policy["patches_per_case"]):
-            if not validation and rng.random()<policy["foreground_fraction"]:
-                # Uniform sample among foreground voxels without a full-volume index list.
-                rank=int(rng.integers(0,cum[-1])); k=int(np.searchsorted(cum,rank,side="right"))
-                local=rank-(int(cum[k-1]) if k else 0)
-                ix=k*block+int(np.flatnonzero(flat[k*block:(k+1)*block])[local])
-                center=np.array(np.unravel_index(ix,self.image.shape))
-                start=np.clip(center-size//2,0,shape-size)
-            else: start=np.array([rng.integers(0,n-m+1) for n,m in zip(shape,size)])
-            sl=tuple(slice(int(a),int(a+b)) for a,b in zip(start,size))
-            x=(self.image[sl].astype(np.float32)-policy["mean"])/policy["std"]
-            y=self.label[sl].astype(np.int64)
-            yield np.ascontiguousarray(x[None,None]),np.ascontiguousarray(y[None])
+        from .patch_sampling import ForegroundIndex,iter_patches
+        if inventory is not None and not isinstance(inventory,ForegroundIndex):
+            # Legacy two-item inventories do not bind their original block
+            # size. Rebuild instead of trusting incompatible offsets.
+            inventory=None
+        if inventory is None and not validation and policy["foreground_fraction"]>0:
+            inventory=self.sampling_index(block,by_class=policy.get("foreground_sampling","voxel")=="class")
+        yield from iter_patches(self.image,self.label,self.spatial.spacing,policy,rng,
+                                validation=validation,index=inventory)

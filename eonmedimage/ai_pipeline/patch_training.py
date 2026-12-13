@@ -38,7 +38,7 @@ def _model(spec):
 
 def _code_identity():
     root=Path(__file__).parent
-    return {k:digest(root/k) for k in ("patch_training.py","multiscale.py","vascular_loss.py","dataset.py","contracts.py","annotations.py","volume_cache.py","unet.py")}
+    return {k:digest(root/k) for k in ("patch_training.py","multiscale.py","vascular_loss.py","dataset.py","contracts.py","annotations.py","volume_cache.py","unet.py","patch_sampling.py")}
 
 def _validate(policy,model):
     required={"patch_size","patches_per_case","epochs","learning_rate","mean","std","seed","foreground_fraction","loss","amp"}
@@ -71,31 +71,9 @@ def _validate(policy,model):
         if type(n)is not int or n<1: raise ValueError("invalid skeleton iterations")
 
 def _patches(image,labels,policy,rng,*,validation):
-    shape=np.asarray(image.shape); size=np.asarray(policy["patch_size"])
-    if np.any(size>shape): raise ValueError("case is smaller than requested patch; explicitly preprocess")
-    # For topology loss, near-isotropic physical spacing is required.
-    if policy["loss"]["kind"]=="vascular" and policy["loss"].get("topology_weight",.3)>0:
-        spacing=image.spatial.spacing
-        if max(spacing)/min(spacing)>1.2: raise ValueError("topology loss requires near-isotropic training patches")
-    foreground=None; classes=None
-    if not validation and policy["foreground_fraction"]>0:
-        if policy.get("foreground_sampling","voxel")=="class":
-            classes=[int(k) for k in np.unique(labels.data) if k>0]
-        else: foreground=np.flatnonzero(labels.data)
-    for _ in range(policy["patches_per_case"]):
-        available=(classes is not None and len(classes)>0) or (foreground is not None and len(foreground)>0)
-        if available and rng.random()<policy["foreground_fraction"]:
-            if classes is not None:
-                selected=int(rng.choice(classes)); candidates=np.flatnonzero(labels.data==selected)
-            else: candidates=foreground
-            center=np.array(np.unravel_index(int(rng.choice(candidates)),image.shape))
-            start=np.clip(center-size//2,0,shape-size)
-        else:
-            start=np.array([rng.integers(0,n-m+1) for n,m in zip(shape,size)])
-        sl=tuple(slice(int(a),int(a+b)) for a,b in zip(start,size))
-        x=(image.data[sl].astype(np.float32)-policy["mean"])/policy["std"]
-        y=labels.data[sl].astype(np.int64)
-        yield np.ascontiguousarray(x[None,None]),np.ascontiguousarray(y[None])
+    from .patch_sampling import iter_patches
+    yield from iter_patches(image.data,np.ascontiguousarray(labels.data),image.spatial.spacing,
+                            policy,rng,validation=validation)
 
 def _read_epochs(root,contract,torch):
     epochs=[]
@@ -145,8 +123,6 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
     cached={}; inventories={}; cache_hash=None
     cases=load_manifest(manifest,verify="cache_dir" not in doc)
     if "cache_dir" in doc:
-        if policy.get("foreground_sampling","voxel")!="voxel":
-            raise ValueError("class-balanced sampling is not yet supported by the mmap trainer; use uncached development data")
         from .volume_cache import CachedCase
         cache_root=Path(doc["cache_dir"]).resolve(strict=True)
         cache_hash=digest(cache_root/"manifest.json")
@@ -156,7 +132,7 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
             if item.numeric_sha256 in hashes: raise ValueError("duplicate cached case")
             hashes.add(item.numeric_sha256)
             if c.split!="test":
-                cached[c.id]=item; inventories[c.id]=item.label_inventory()
+                cached[c.id]=item; inventories[c.id]=item.sampling_index(by_class=c.split=="train" and policy.get("foreground_sampling","voxel")=="class")
     train=[c for c in cases if c.split=="train"]; val=[c for c in cases if c.split=="validation"]
     has_test=any(c.split=="test" for c in cases)
     if not train or not val or (has_test if development_only else not has_test):
@@ -164,7 +140,7 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
     # Every requested foreground class must be present in training data; no fake thin supervision.
     present=set()
     for c in train:
-        if c.id in cached: present|=inventories[c.id][0]
+        if c.id in cached: present|=set(inventories[c.id].ids)
         else:
             im,ref=c.load(); present|=set(map(int,np.unique(ref.data)))
     if not set(range(1,model_spec["classes"]))<=present or not present<=set(range(model_spec["classes"])):
@@ -206,7 +182,7 @@ def train_patches(manifest,configuration,destination,*,device="cpu",resume=False
             for idx in indices:
                 case=split[int(idx)]
                 if case.id in cached:
-                    if max(inventories[case.id][0])>=model_spec["classes"]: raise ValueError("out-of-range cached label")
+                    if max(inventories[case.id].ids)>=model_spec["classes"]: raise ValueError("out-of-range cached label")
                     patches=cached[case.id].patches(policy,rng,validation=not training,inventory=inventories[case.id])
                 else:
                     image,labels=case.load()
