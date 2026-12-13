@@ -6,46 +6,46 @@ silently repaired; border-touch flags trigger review.
 """
 import numpy as np
 from .contracts import aligned,fingerprint
+from .localization import roi_bounds
 from ..preprocessing import crop,resample_to,gaussian
 from ..core.image import Spatial
 
-def coarse_to_fine(image,coarse_predict,fine_predict,*,coarse_spacing_mm,roi_labels,
-                   output_labels,margin_mm,max_voxels=64_000_000,fine_spacing_mm=None):
-    if image.kind!="intensity" or not callable(coarse_predict) or not callable(fine_predict):
-        raise ValueError("intensity image and explicit predictors required")
-    s=np.asarray(coarse_spacing_mm,float)
-    if s.shape!=(3,) or not np.isfinite(s).all() or np.any(s<image.spatial.spacing):
-        raise ValueError("coarse spacing must not be finer than the source grid")
-    if not np.isfinite(margin_mm) or margin_mm<0 or type(max_voxels)is not int or max_voxels<1:
-        raise ValueError("positive grid budget and nonnegative physical margin required")
-    for seq in (roi_labels,output_labels):
-        if not seq or len(set(seq))!=len(seq) or any(type(k)is not int or not 0<k<=2**32-1 for k in seq):
-            raise ValueError("explicit positive label vocabularies required")
-    # Preserve both source endpoints with an adjusted uniform coarse spacing;
-    # no label-derived geometry or crop is used before inference.
+def _grid(image,spacing,max_voxels,*,coarse=False):
+    s=np.asarray(spacing,float)
+    if s.shape!=(3,) or not np.isfinite(s).all() or (s<=0).any() or (coarse and np.any(s<image.spatial.spacing)):
+        raise ValueError("invalid physical spacing for requested grid")
+    if type(max_voxels)is not int or max_voxels<1:
+        raise ValueError("positive voxel budget required")
     extent=(np.array(image.shape)-1)*image.spatial.spacing
     shape=np.maximum(1,np.ceil(extent/s).astype(int)+1)
     spacing=np.where(shape>1,extent/np.maximum(shape-1,1),s)
     sp=Spatial(image.spatial.origin,spacing,image.spatial.direction)
-    sigma=float(max(0,np.max((spacing-image.spatial.spacing)/2)))
-    low=resample_to(gaussian(image,sigma) if sigma else image,sp,tuple(shape),max_voxels=max_voxels)
-    coarse=aligned(low,coarse_predict(low))
-    mask=coarse.with_data(np.isin(coarse.data,roi_labels),"mask")
-    if not mask.data.any(): raise ValueError("coarse model produced no ROI")
-    ij=np.argwhere(mask.data)
-    lo=np.maximum(0,np.floor(image.spatial.index(low.spatial.world(ij.min(0))) - margin_mm/image.spatial.spacing).astype(int))
-    hi=np.minimum(image.shape,np.ceil(image.spatial.index(low.spatial.world(ij.max(0))) + margin_mm/image.spatial.spacing).astype(int)+1)
-    if np.any(hi<=lo) or np.prod(hi-lo)>max_voxels: raise ValueError("fine ROI exceeds budget")
+    if np.prod(shape)>max_voxels: raise ValueError("resampling exceeds voxel budget")
+    sigma=float(max(0,np.max((spacing-image.spatial.spacing)/2))) if coarse else 0.
+    return resample_to(gaussian(image,sigma) if sigma else image,sp,tuple(shape),max_voxels=max_voxels)
+
+def coarse_image(image,coarse_spacing_mm,max_voxels):
+    if image.kind!="intensity": raise ValueError("intensity image required")
+    return _grid(image,coarse_spacing_mm,max_voxels,coarse=True)
+
+def predicted_roi(image,low,coarse,*,roi_labels,margin_mm,max_voxels,fine_spacing_mm=None,max_roi_fraction=1.,component_policy=None):
+    """Single shared ROI implementation for development and test inference."""
+    lo,hi,_=roi_bounds(image,low,coarse,roi_labels=roi_labels,margin_mm=margin_mm,max_voxels=max_voxels,
+                        max_roi_fraction=max_roi_fraction,component_policy=component_policy)
     high=crop(image,lo,hi)
-    fine_input=high
-    if fine_spacing_mm is not None:
-        fs=np.asarray(fine_spacing_mm,float)
-        if fs.shape!=(3,) or not np.isfinite(fs).all() or (fs<=0).any():
-            raise ValueError("positive fine spacing required")
-        ext=(np.array(high.shape)-1)*high.spatial.spacing
-        n=np.maximum(1,np.ceil(ext/fs).astype(int)+1)
-        dsp=np.where(n>1,ext/np.maximum(n-1,1),fs)
-        fine_input=resample_to(high,Spatial(high.spatial.origin,dsp,high.spatial.direction),tuple(n),max_voxels=max_voxels)
+    fine=high if fine_spacing_mm is None else _grid(high,fine_spacing_mm,max_voxels)
+    return lo,hi,high,fine
+
+def coarse_to_fine(image,coarse_predict,fine_predict,*,coarse_spacing_mm,roi_labels,
+                   output_labels,margin_mm,max_voxels=64_000_000,fine_spacing_mm=None,max_roi_fraction=1.,component_policy=None):
+    if image.kind!="intensity" or not callable(coarse_predict) or not callable(fine_predict):
+        raise ValueError("intensity image and explicit predictors required")
+    if not output_labels or len(set(output_labels))!=len(output_labels) or any(type(k)is not int or not 0<k<=2**32-1 for k in output_labels):
+        raise ValueError("explicit positive label vocabularies required")
+    low=coarse_image(image,coarse_spacing_mm,max_voxels)
+    coarse=aligned(low,coarse_predict(low))
+    lo,hi,high,fine_input=predicted_roi(image,low,coarse,roi_labels=roi_labels,margin_mm=margin_mm,
+                                       max_voxels=max_voxels,fine_spacing_mm=fine_spacing_mm,max_roi_fraction=max_roi_fraction,component_policy=component_policy)
     fine=aligned(fine_input,fine_predict(fine_input))
     if not set(map(int,np.unique(fine.data)))<={0,*output_labels} or not fine.data.any():
         raise ValueError("fine output absent or outside declared vocabulary")
@@ -61,5 +61,5 @@ def coarse_to_fine(image,coarse_predict,fine_predict,*,coarse_spacing_mm,roi_lab
     result=image.with_data(out,"label")
     return result,{"scope":"COARSE_FINE_CANDIDATE_REVIEW_REQUIRED","source_sha256":fingerprint(image),
                    "coarse_sha256":fingerprint(coarse),"fine_sha256":fingerprint(fine),
-                   "prediction_sha256":fingerprint(result),"roi_start_xyz":lo.tolist(),"roi_stop_xyz":hi.tolist(),
+                   "prediction_sha256":fingerprint(result),"roi_start_xyz":lo.tolist(),"roi_stop_xyz":hi.tolist(),"roi_fraction":float(np.prod(hi-lo)/np.prod(image.shape)),
                    "artificial_boundary_touches":touched,"review_required":True}
