@@ -1,0 +1,39 @@
+"""Local-only Streamlit launcher and whitelisted research CLI workflow."""
+from pathlib import Path
+import sys
+import subprocess
+from importlib.util import find_spec
+
+ACTIONS={
+ 'Seeded CTA anatomy':('anatomy-seeded',('CTA intensity','Reviewed envelope mask','Semantic seed labels','New label file')),
+ 'Tear contact candidates':('tear-candidates',('True lumen mask','False lumen mask','New candidate JSON')),
+ 'Normal wall thickness':('wall-normal',('Inner mask','Outer envelope mask','New thickness NPZ')),
+ 'Calibrated MR DICOM':('velocity-dicom',('Reviewed DICOM specification JSON','New calibrated flow NPZ')),
+ 'Map MRI to mesh patch':('map-boundary',('Verified EONMesh directory','Calibrated flow NPZ','Boundary mapping JSON','New nodal velocity NPZ')),
+ 'Cardio 0D / 1D network':('network-export',('Reviewed network specification JSON','New network directory')),
+ 'Check dissection anatomy':('dissection-check',('Reviewed dissection directory',)),
+ 'Prepare 3D FSI':('prepare-fsi',('Reviewed dissection directory','Explicit physical case JSON','New case directory')),
+ 'Execute prepared FSI':('run-prepared',('Prepared case directory','Local EONSim executable')),
+}
+
+
+def command(action,paths):
+    if action not in ACTIONS or len(paths)!=len(ACTIONS[action][1]) or any(not isinstance(x,str) or not x.strip() or x.startswith('-') for x in paths):
+        raise ValueError('choose workflow and complete all local paths')
+    return [sys.executable,'-m','eonmedimage',ACTIONS[action][0],*[str(Path(x).expanduser().absolute()) for x in paths]]
+
+
+def execute(action,paths,timeout_s=1800):
+    if type(timeout_s)!=int or not 1<=timeout_s<=3600: raise ValueError('invalid local workbench timeout')
+    args=command(action,paths)
+    if action=='Execute prepared FSI': args.extend(['--timeout-s',str(max(1,timeout_s-5))])
+    r=subprocess.run(args,capture_output=True,text=True,timeout=timeout_s)
+    return r.returncode,r.stdout,r.stderr
+
+
+def launch(port=8502):
+    if type(port)!=int or not 1<=port<=65535: raise ValueError('invalid local port')
+    if find_spec('streamlit') is None: raise RuntimeError('install eonmedimage[gui]')
+    return subprocess.call([sys.executable,'-m','streamlit','run',str(Path(__file__).with_name('workbench_app.py')),
+                '--server.address=127.0.0.1',f'--server.port={port}','--server.headless=true',
+                '--browser.gatherUsageStats=false','--server.fileWatcherType=none'])
