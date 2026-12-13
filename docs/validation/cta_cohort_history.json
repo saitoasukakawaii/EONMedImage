@@ -1,6 +1,6 @@
 {
   "revision": "9362798dc223dcddb3b7db3701fb4301eba2cc5f",
-  "scope": "historical reference reconstruction only; reuse conditional on representation-only unused-vertex compaction",
+  "scope": "Historical reference reconstruction; reuse conditional on identical level 0.5 accepted triangle coordinates/incidences; fixed duplicate-only fallback never executes for these cases.",
   "passed": [
     {
       "case": 1,

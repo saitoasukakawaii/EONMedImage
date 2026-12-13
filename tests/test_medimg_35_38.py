@@ -57,3 +57,20 @@ def test_unused_vertex_compaction_preserves_exact_triangles(monkeypatch):
     assert s.quality()['signed_volume_mm3']==pytest.approx(1/6)
     with pytest.raises(ValueError,match='unused=1'):
         r.Surface(p,f)
+
+
+def test_fixed_tie_break_preserves_default_and_validates_fallback(monkeypatch):
+    from eonmedimage import reconstruction as r
+    # A tetrahedron of exactly 1 mm³, plus a duplicate in the default output.
+    p=np.array([[1,1,1],[3,1,1],[1,4,1],[1,1,2]],float)
+    f=np.array([[1,2,3],[0,3,2],[0,1,3],[0,2,1]],int)
+    calls=[]
+    def fake(field,level,*a,**k):
+        calls.append(level)
+        return p,np.vstack((f,f[0])) if level==.5 else f,None,None
+    monkeypatch.setattr(r,'marching_cubes',fake)
+    mask=np.zeros((4,4,4),bool); mask[1,1,1]=True
+    s=r.mask_to_surface(ImageVolume(mask,Spatial(),'mask'))
+    assert calls==[.5,.5001] and s.original_duplicate_faces==1
+    assert s.reconstruction_level==.5001
+    assert s.quality()['signed_volume_mm3']==pytest.approx(1.)
