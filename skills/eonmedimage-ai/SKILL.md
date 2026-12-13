@@ -60,3 +60,9 @@ training budgets and trusted compatible encoder weights, see
 docs/AI_PARTIAL_TRAINING.md. Unknown structures are not background.
 Do not train on held-out cases, choose patient settings autonomously,
 or claim accuracy from a development receipt. No automatic download.
+
+## Native foundation point candidates
+Use docs/AI_FOUNDATION_NATIVE.md only with explicitly provisioned
+trusted local weights, runtime, normalization, physical ROI and prompts.
+Do not manufacture clicks from reference labels or equate a native
+forward with pretrained accuracy or anatomy approval.
