@@ -35,6 +35,8 @@ def main(argv=None):
     a=sub.add_parser('dissection-phantom'); a.add_argument('output')
     a=sub.add_parser('dissection-check'); a.add_argument('directory')
     a=sub.add_parser('dissection-interfaces'); a.add_argument('directory'); a.add_argument('output')
+    a=sub.add_parser('dissection-tet'); a.add_argument('directory'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('reference-evaluate'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-import'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('flow-plane'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
     args=p.parse_args(argv)
@@ -93,6 +95,20 @@ def main(argv=None):
             from .vascular.interfaces import write_dissection_interfaces
             meta=write_dissection_interfaces(load_dissection(args.directory),args.output)
             print(json.dumps(meta,indent=2)); return 0
+        if c=='dissection-tet':
+            from .exchange.dissection import load_dissection
+            from .vascular.tetmesh import tetrahedralize,smooth_interfaces,export_tet_reference
+            spec=_json(args.spec)
+            if set(spec)-{'boundary_rules','smoothing','max_voxels'}: raise ValueError('unknown tet spec fields')
+            mesh=tetrahedralize(load_dissection(args.directory),max_voxels=spec.get('max_voxels',100000))
+            mesh,report=smooth_interfaces(mesh,**spec.get('smoothing',{'iterations':0}))
+            export_tet_reference(mesh,spec['boundary_rules'],args.output)
+            print(json.dumps(report,indent=2)); return 0
+        if c=='reference-evaluate':
+            from .dataset_validation import evaluate
+            with open(args.output,'x',encoding='utf-8') as f:
+                json.dump(evaluate(args.spec),f,indent=2,allow_nan=False)
+            return 0
         if c=='flow-import':
             from .hemodynamics.flow import flow_from_components,write_flow
             spec=_json(args.spec); base=Path(args.spec).resolve().parent
