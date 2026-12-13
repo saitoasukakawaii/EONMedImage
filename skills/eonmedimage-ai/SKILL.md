@@ -25,3 +25,10 @@ and reconcile a local accounting snapshot with checked artifacts.
 Never treat an exit code or missing job as permission to submit,
 retry, steal a lock or claim accuracy. Do not launch new experiments
 or choose GPU resource budgets autonomously. Keep all receipts local.
+
+## Paired original-grid diagnostics
+For completed frozen local cohorts, use docs/AI_NATIVE_PAIR.md to archive
+and independently recheck per-label confusion, surface distances,
+voxel-skeleton overlap and disagreement. Never hide missing cases,
+reinterpret disagreement as calibrated uncertainty or treat the report
+as anatomy review or a downstream simulation qualification.
