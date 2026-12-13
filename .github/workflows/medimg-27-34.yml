@@ -60,7 +60,7 @@ jobs:
           ref: 115e04a34d53052667780d7d7f336d099f3abdcb
           path: upstream-slicerheart
           persist-credentials: false
-      - run: python -m pip install . './upstream-slicerheart[clinical]'
+      - run: python -m pip install . './upstream-slicerheart[clinical,vtk]'
       - run: python scripts/measured_flow_reference.py measured-flow.json
       - uses: actions/upload-artifact@v4
         if: always()
