@@ -7,6 +7,7 @@ import subprocess
 from ..exchange.bundle import digest,dump_json
 from .contracts import inventory_digest
 from .dataset import export_nnunet
+from .nnunet_checkpoint import final_receipt
 
 def train_nnunet(manifest,destination,*,dataset_id,name,labels,channel_name,
                  preprocess_executable,train_executable,device="cuda",timeout_s=86400,trainer="nnUNetTrainer"):
@@ -60,13 +61,12 @@ def train_nnunet(manifest,destination,*,dataset_id,name,labels,channel_name,
         execute(commands[1],dest/"train.log")
         if digest(folds)!=expected: raise ValueError("training changed the declared fold")
         model=results/dataset/f"{trainer}__nnUNetPlans__3d_fullres"
-        checkpoint=model/"fold_0"/"checkpoint_final.pth"
-        if not checkpoint.is_file(): raise ValueError("training did not produce final checkpoint")
+        checkpoint=final_receipt(model/"fold_0")
         result={"schema":"eonmedimage.ai.nnunet-training.v1","state":"TRAINED_NOT_HELD_OUT_QUALIFIED",
                 "dataset_sha256":digest(manifest),"fold_sha256":expected,
                 "model_folder":model.relative_to(dest).as_posix(),"asset_sha256":inventory_digest(model),
                 "trainer":trainer,"trainer_source_sha256":digest(extension) if extension else None,
-                "checkpoint_sha256":digest(checkpoint),"executables_sha256":[digest(x) for x in executables],
+                **checkpoint,"executables_sha256":[digest(x) for x in executables],
                 "scope":"upstream nnU-Net training only; independent test qualification required"}
         dump_json(receipt,result); return result
     except Exception as exc:

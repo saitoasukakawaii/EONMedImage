@@ -33,8 +33,11 @@ def monai(volume,spec,*,device,model_path,roi_size,mean,std,overlap=.25,streamin
 
 def nnunet(volume,spec,*,device,model_folder,folds,checkpoint_name="checkpoint_final.pth"):
     folder = _trusted_dir(model_folder,spec.asset_sha256)
-    if Path(checkpoint_name).name != checkpoint_name or not checkpoint_name.endswith(".pth"):
+    if Path(checkpoint_name).name != checkpoint_name or not checkpoint_name.endswith((".pth",".safetensors")):
         raise ValueError("checkpoint must be a local basename")
+    from .nnunet_checkpoint import exact_checkpoint
+    if not folds or any(not (type(x) is int and x>=0 or x=="all") for x in folds): raise ValueError("explicit safe nnU-Net folds required")
+    for fold in folds: exact_checkpoint(folder/f"fold_{fold}",checkpoint_name)
     result = nnunet_predict(volume,folder,folds=folds,checkpoint_name=checkpoint_name,device=device)
     _trusted_dir(folder,spec.asset_sha256)
     return result

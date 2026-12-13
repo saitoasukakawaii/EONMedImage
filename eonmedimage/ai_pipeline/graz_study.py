@@ -12,6 +12,7 @@ from .dataset import load_manifest,export_nnunet
 from .graz import REV
 from .graz_cohort import import_full_graz
 from .runtime import probe_runtime
+from .nnunet_checkpoint import find_checkpoint,check_final,final_receipt,resume_candidate
 
 # Freeze without inspecting outcome, anatomy, image quality, or model performance.
 # Pilot is confined to development patients; final held-out cases are never
@@ -50,7 +51,7 @@ def prepare_study(destination,*,python,preprocess_executable,train_executable,
         "preprocess_sha256":digest(executables[0]),"train_executable":str(executables[1]),
         "train_sha256":digest(executables[1]),"trainer_sha256":digest(ext),
         "loss_sha256":digest(Path(__file__).with_name("vascular_loss.py")),
-        "implementation_sha256":digest(__file__)}
+        "implementation_sha256":digest(__file__),"checkpoint_implementation_sha256":digest(Path(__file__).with_name("nnunet_checkpoint.py"))}
     root=Path(destination).absolute()
     if root.is_symlink(): raise ValueError("unsafe study directory")
     if root.exists():
@@ -70,6 +71,8 @@ def _contract(root):
                      (__file__,"implementation_sha256"),(Path(__file__).with_name("vascular_loss.py"),"loss_sha256"),
                      (Path(__file__).resolve().parents[1]/"nnunet_ext"/"nnUNetTrainerEONTopology.py","trainer_sha256")):
         if digest(path)!=c[key]: raise ValueError("study software changed")
+    if c["checkpoint_implementation_sha256"]!=digest(Path(__file__).with_name("nnunet_checkpoint.py")):
+        raise ValueError("checkpoint implementation changed")
     if probe_runtime(c["python"],c["device"],packages=["nnunetv2","SimpleITK"])!=c["runtime"]:
         raise ValueError("study runtime identity changed")
     return root,c
@@ -176,24 +179,25 @@ def run_trainer(directory,trainer,*,resume_checkpoint_sha256=None):
             r=json.loads(receipt.read_text())
             if r.get("state")!="TRAINED_NOT_HELD_OUT_QUALIFIED" or r["data_receipt_sha256"]!=digest(root/"data-receipt.json") or r["asset_sha256"]!=inventory_digest(model):
                 raise ValueError("trained variant receipt mismatch")
+            check_final(model/"fold_0",r)
             return {**r,"reused":True}
-        final=model/"fold_0"/"checkpoint_final.pth"
-        latest=model/"fold_0"/"checkpoint_latest.pth"
-        if final.exists(): raise ValueError("unqualified final checkpoint; inspect locally")
+        fold_dir=model/"fold_0"
+        if find_checkpoint(fold_dir,"checkpoint_final",required=False) is not None: raise ValueError("unqualified final checkpoint; inspect locally")
         argv=[c["train_executable"],str(c["dataset_id"]),"3d_fullres","0","-device","cuda","-tr",trainer,"-p",c["plans_name"]]
         if model.exists():
-            if not resume_checkpoint_sha256 or not latest.is_file() or digest(latest)!=resume_checkpoint_sha256:
-                raise ValueError("explicit verified latest checkpoint required; no cold restart")
+            if not resume_checkpoint_sha256: raise ValueError("explicit verified resume checkpoint required; no cold restart")
+            resume_candidate(fold_dir,resume_checkpoint_sha256,python=c["python"])
             argv.append("-c")
         elif resume_checkpoint_sha256: raise ValueError("no existing run to continue")
         attempt=1
         while (root/f"{trainer}-attempt-{attempt:04d}.log").exists(): attempt+=1
         _execute(argv,root,root/f"{trainer}-attempt-{attempt:04d}.log",c)
-        if not final.is_file() or digest(pre/"splits_final.json")!=data["fold_sha256"] or digest(pre/(c["plans_name"]+".json"))!=data["plan_sha256"]:
+        final=final_receipt(fold_dir)
+        if digest(pre/"splits_final.json")!=data["fold_sha256"] or digest(pre/(c["plans_name"]+".json"))!=data["plan_sha256"]:
             raise ValueError("final model/plan/fold gate failed")
         _check_preprocessed(root,data)
         r={"state":"TRAINED_NOT_HELD_OUT_QUALIFIED","trainer":trainer,"data_receipt_sha256":digest(root/"data-receipt.json"),
-           "checkpoint_sha256":digest(final),"asset_sha256":inventory_digest(model),"model_folder":model.relative_to(root).as_posix(),
+           **final,"asset_sha256":inventory_digest(model),"model_folder":model.relative_to(root).as_posix(),
            "scope":"actual upstream nnU-Net training; no independent accuracy claim"}
         dump_json(receipt,r); return r
     finally: lock.unlink(missing_ok=True)
@@ -221,10 +225,11 @@ def evaluate_study(directory,*,reuse=False):
         if r.get("state")!="TRAINED_NOT_HELD_OUT_QUALIFIED" or r.get("trainer")!=name or r.get("data_receipt_sha256")!=digest(root/"data-receipt.json"):
             raise ValueError("both trained variant receipts required")
         model=(root/r["model_folder"]).resolve()
-        if not model.is_relative_to((root/"results").resolve()) or inventory_digest(model)!=r["asset_sha256"] or digest(model/"fold_0"/"checkpoint_final.pth")!=r["checkpoint_sha256"]:
+        if not model.is_relative_to((root/"results").resolve()) or inventory_digest(model)!=r["asset_sha256"] :
             raise ValueError("trained checkpoint changed")
+        checkpoint=check_final(model/"fold_0",r)
         spec=ModelSpec("nnunet",name,c["plans_name"],r["asset_sha256"],"CT_BODY",(1,2),(1,2))
-        docs[name]={"model":spec.to_dict(),"config":{"model_folder":str(model),"folds":[0],"checkpoint_name":"checkpoint_final.pth"}}
+        docs[name]={"model":spec.to_dict(),"config":{"model_folder":str(model),"folds":[0],"checkpoint_name":checkpoint.name}}
     lock=root/"EVAL.lock"
     with lock.open("x") as f: f.write(str(os.getpid()))
     try:
