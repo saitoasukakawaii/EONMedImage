@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(MedImageNative1D LANGUAGES CXX)
+project(MedImageNative1D LANGUAGES CXX Fortran)
 if(NOT EONCARDIO1D_SOURCE)
   message(FATAL_ERROR "Pinned EONCardio1D checkout required")
 endif()
