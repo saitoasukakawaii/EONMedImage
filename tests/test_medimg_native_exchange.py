@@ -75,3 +75,57 @@ def test_native_bundle_hashes(tmp_path):
     assert verify_native(out)['ports'][0]['native_node']==1
     with (out/'cardio1d.yaml').open('a') as f: f.write(' ')
     with pytest.raises(ValueError,match='checksum'): verify_native(out)
+
+
+def test_explicit_partial_adjacent_crosswalk():
+    _,r=native_config(example(),**settings())
+    p=r['ports'][0]
+    patch={'patch_tag':104,'center_lps_m':p['point_lps_m'],'area_m2':p['reference_area_m2'],
+           'outward_normal_lps':(-np.array(p['outward_axis_lps'])).tolist()}
+    out=match_patch_geometry(r,[patch],reviewed=True,relation='adjacent_coupled_domain',
+              position_tol_m=.0001,area_relative_tol=.05,pairs=[{'native_node':1,'mesh_tag':104}])
+    assert out['ports'][0]['mesh_tag']==104 and out['ports'][0]['mesh_outward_to_native_outward_sign']==-1
+    assert out['unpaired_native_nodes']==[3,4]
+
+def test_real_eonmesh_crosswalk_and_registered_mapping(tmp_path):
+    import os
+    if os.environ.get('MEDIMG_NATIVE_MESH')!='1': pytest.skip('requires pinned EONMesh runtime')
+    from eonmesh.bundle import build
+    from eonmedimage.exchange.port_crosswalk import crosswalk,mesh_patch_geometry
+    from eonmedimage.hemodynamics.boundary_map import export_patch
+    paths=tmp_path/'paths.json'
+    paths.write_text(json.dumps({'coordinate_system':'LPS','units':'mm','paths':[
+        {'points':[[0,0,0],[10,0,0]],'radii_mm':[2,2]}]}))
+    spec={'paths_json':paths.name,'outlet_tags':[2],'density_kg_m3':1060.,'viscosity_pa_s':.004,
+          'wall_default':{'young_pa':7e5,'thickness_mm':.2,'source':'user_assumption'}}
+    neutral=export_network(spec,tmp_path,tmp_path/'neutral')
+    native=export_native(neutral,settings(),tmp_path/'native')
+    recipe=tmp_path/'recipe.json'
+    recipe.write_text(json.dumps({'version':1,'units':'mm','geometry':{'type':'tube','stations':[
+        {'x':0,'radius':2,'thickness':.2},{'x':10,'radius':2,'thickness':.2}],
+        'sectors':24,'radial_layers':2,'wall_layers':1,'axial_size':2}}))
+    mesh=tmp_path/'mesh'; build(recipe,mesh)
+    patches=mesh_patch_geometry(mesh)
+    expected=24*.5*np.sin(2*np.pi/24)*(.002**2)
+    assert len(patches)==2
+    np.testing.assert_allclose([p['area_m2'] for p in patches],[expected]*2)
+    np.testing.assert_allclose(patches[0]['outward_normal_lps'],[-1,0,0],atol=1e-12)
+    np.testing.assert_allclose(patches[1]['outward_normal_lps'],[1,0,0],atol=1e-12)
+    cross=crosswalk(native,mesh,{'reviewed':True,'relation':'same_anatomical_domain',
+         'position_tol_m':1e-8,'area_relative_tol':.02})
+    assert len(cross['ports'])==2
+    # Source MR has its velocity along +z. Rotate onto physical +x and
+    # translate the source volume so the inlet cap is inside its grid.
+    v=np.zeros((2,7,7,7,3)); v[...,2]=.02
+    source=FlowSeries(v,[0.,.5],Spatial([-3,-3,0],[1,1,1]))
+    A=np.eye(4); A[:3,:3]=[[0,0,1],[0,1,0],[-1,0,0]]
+    target=transform_flow(source,A,reviewed=True)
+    out=tmp_path/'mapped.npz'
+    report=export_patch(mesh,1,target,out,max_correction_m_s=.2,
+         registration_receipt={'registration':{'reviewed':True,'source_to_target_lps_mm':A.tolist()}})
+    np.testing.assert_allclose(report['mapped_outward_m3_s'],[-expected*.02]*2,rtol=1e-10)
+    assert report['registration_receipt']['registration']['reviewed']
+    assert report['max_flux_error_m3_s']<1e-14
+    with np.load(out,allow_pickle=False) as f:
+        assert json.loads(f['metadata_json'].item())['registration_receipt']==report['registration_receipt']
+    print('REAL_PATCH',json.dumps({'area_m2':expected,'flow_m3_s':report['mapped_outward_m3_s'],'flux_error_m3_s':report['max_flux_error_m3_s']}))

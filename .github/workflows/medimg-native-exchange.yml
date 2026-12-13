@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'eonmedimage/exchange/**'
+      - 'eonmedimage/hemodynamics/boundary_map.py'
       - 'tests/test_medimg_native_exchange.py'
       - 'scripts/native_cardio1d/**'
       - 'scripts/native_cardio1d_fixture.py'
@@ -18,8 +19,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install '.[test]'
-      - run: python -m pytest -q tests/test_medimg_native_exchange.py
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 93be3633d1f89900eddfdd87f2079b5a32ad1259
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh
+      - run: python -m pytest -q -s tests/test_medimg_native_exchange.py
+        env:
+          MEDIMG_NATIVE_MESH: '1'
   native-1d:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

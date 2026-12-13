@@ -41,3 +41,5 @@ match.json: reviewed true, relation "same_anatomical_domain" or "adjacent_couple
 ## Verification
 
 New native CI builds pinned EONCardio1D, not a surrogate. Uses a new tapered Y with nontrivial commanded flux windows and independently checks volume, each port's transferred volume, exact node/branch identity, rollback and positive area. All native qualification claims depend on actual CI receipts. Does not claim real patient full-cycle calculation, physiological parameter inference or coupled 0D/1D/3D convergence. Historical MEDIMG-35–44 full cycle run 49110596473 passed 32/32 steps on 3281 Tet4 with maximum residual 8.86e-12; do not rerun as new evidence. No patient data committed.
+
+For a partial adjacent-domain interface with different physical tags, explicitly supply `pairs: [{"native_node":1,"mesh_tag":104}]`; unpaired ports remain visible in the receipt. Same-domain audit requires complete coverage. Real EONMesh cap geometry and rotated velocity flux are verified on a new 24-sector conforming tube fixture. Registered nodal NPZ embeds the source-flow checksum and the reviewed transform; standalone transformed flow writes a companion registration JSON.
