@@ -240,8 +240,12 @@ int main(int argc,char** argv){
             std::istringstream in(payload);c.load_checkpoint(in);
             require(c.time_s()==period*(static_cast<double>(first)/phases),"checkpoint not at requested accepted phase");
         }
-        Options o;o.pressure_scale_pa=1.;o.flow_scale_m3_s=1e-7;o.abs_flow_tol=1e-10;
-        o.rel_flow_tol=1e-8;o.fd_relative_step=1e-3;o.parallel_models=1;
+        // The former short-window absolute flow tolerance 1e-10 m3/s
+        // permits 6.25e-13 m3 of mismatch at h=0.00625 s, above the
+        // independently prescribed 5e-13 m3 acceptance floor. Tighten the
+        // nonlinear coupling solve, not the acceptance gate.
+        Options o;o.pressure_scale_pa=1.;o.flow_scale_m3_s=1e-7;o.abs_flow_tol=1e-12;
+        o.rel_flow_tol=1e-9;o.fd_relative_step=1e-3;o.parallel_models=1;
         std::ofstream out;
         if(rank==0){out.open(result/"ledger.jsonl");if(!out)ready=0;out<<std::setprecision(17);}
         MPI_Bcast(&ready,1,MPI_INT,0,comm);require(ready==1,"ledger open failed");
@@ -270,6 +274,12 @@ int main(int argc,char** argv){
             }
             auto r=c.step_with_retry(h,std::min(h,period/(phases*64.)),o,8);
             require(r.end_s<=target&&r.end_s>t,"accepted phase window overshoot");rejected+=r.rejected_steps;
+            // Match the independent ledger's actual junction volume gate.
+            // This is an additional accepted-result check, not a replacement
+            // for the independent audit of the raw native volumes.
+            for(const auto& residual:r.junction_volume_residual_m3)
+                require(std::isfinite(residual)&&std::abs(residual)<=5e-13,
+                        "accepted junction volume exceeds absolute audit floor");
             if(replay){
                 auto rr=replay->step_with_retry(h,std::min(h,period/(phases*64.)),o,8);
                 require(rr.end_s==r.end_s&&rr.pressure_pa==r.pressure_pa&&rr.inward_volume_m3==r.inward_volume_m3,

@@ -73,6 +73,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # setup-python owns the installed MEDIMG/NumPy environment.
+          # Activate the locked PETSc toolchain only for native ABI and MPI.
+          MEDIMG_PYTHON="$(command -v python)"
           state="$PWD/upstream-eonsim/.cloud"
           export MAMBA_ROOT_PREFIX="$state/mamba"
           eval "$("$state/micromamba" shell hook -s bash)"
@@ -93,11 +96,12 @@ jobs:
             -DEONSIM_ENABLE_OPENMP=OFF -DEONSIM_ENABLE_ELEMENT_SIMD=OFF
           cmake --build build-native-active --target medimg-native-active-multiscale --parallel 2
           ldd build-native-active/medimg-native-active-multiscale | tee active-evidence/runtime-linkage.txt
+          "$MEDIMG_PYTHON" -c 'import sys, numpy, scipy, meshio, eonmedimage; print("MEDIMG interpreter:",sys.executable,"NumPy:",numpy.__version__)'
           for end in 128 256 384; do
-            python scripts/active_cycle_resume.py run active-evidence active-work build-native-active/medimg-native-active-multiscale --ranks 1 --end-phase "$end" --mpiexec "$CONDA_PREFIX/bin/mpiexec"
-            python scripts/active_cycle_resume.py status active-evidence active-work
+            "$MEDIMG_PYTHON" scripts/active_cycle_resume.py run active-evidence active-work build-native-active/medimg-native-active-multiscale --ranks 1 --end-phase "$end" --mpiexec "$CONDA_PREFIX/bin/mpiexec"
+            "$MEDIMG_PYTHON" scripts/active_cycle_resume.py status active-evidence active-work
           done
-          python scripts/active_cycle_resume.py assemble active-evidence active-work active-evidence/rank1
+          "$MEDIMG_PYTHON" scripts/active_cycle_resume.py assemble active-evidence active-work active-evidence/rank1
       - name: Independent active full-cycle and periodic-state audit
         run: python scripts/active_cycle_audit.py active-evidence active-evidence/rank1
       - uses: actions/upload-artifact@v4
