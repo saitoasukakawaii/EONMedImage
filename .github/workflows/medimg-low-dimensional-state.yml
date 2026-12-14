@@ -1,0 +1,54 @@
+name: MEDIMG retained low-dimensional state chart
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/low_dimensional_state.py'
+      - 'scripts/active_low_dimensional_state_audit.py'
+      - 'tests/test_medimg_low_dimensional_state.py'
+      - '.github/workflows/medimg-low-dimensional-state.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retained-low-dimensional-state:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py pyyaml
+      - run: python -m pytest -q tests/test_medimg_low_dimensional_state.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-retained-perturbation-evidence
+          run-id: 49189948795
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: prior
+      - name: Independently bind retained native low-dimensional state and replay detached candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/active_low_dimensional_state_audit.py prepare prior low-dimensional-chart | tee chart-preparation.json
+          sha="$(sha256sum low-dimensional-chart/manifest.json | cut -d' ' -f1)"
+          python scripts/active_low_dimensional_state_audit.py verify prior low-dimensional-chart --expected-sha256 "$sha" | tee chart-replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-low-dimensional-state-chart
+          path: |
+            prior/
+            low-dimensional-chart/
+            chart-preparation.json
+            chart-replay.json
