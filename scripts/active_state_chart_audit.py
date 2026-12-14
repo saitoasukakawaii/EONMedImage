@@ -124,7 +124,7 @@ def observe(prior):
     z/=np.linalg.norm(z)
     p=chart.geometry_probe(a,d,z,GEOMETRY_EPS)
     ph=chart.geometry_probe(a,d,z,GEOMETRY_EPS/2)
-    return {"schema":SCHEMA,"version":1,
+    return ({"schema":SCHEMA,"version":1,
         "source_receipt_sha256":digest(Path(prior)/"axial-audit.json"),
         "source_generation_files":evidence["generation_files"],
         "source_diagnostic_files":evidence["diagnostic_files"],
@@ -143,7 +143,7 @@ def observe(prior):
          "solid_displacement_scatter":chart.sd,
          "velocity_constraints":v.matrix,"velocity_basis":v.basis,
          "geometry_constraints":g.matrix,"geometry_basis":g.basis,
-         "geometry_probe_direction":z}
+         "geometry_probe_direction":z})
 
 
 def publish(prior,dest):
@@ -165,7 +165,58 @@ def publish(prior,dest):
     return {**report,"chart_manifest_sha256":digest(dest/"manifest.json")}
 
 
+def verify_chart(prior,package,expected_sha=None):
+    """Verify exact bytes, then independently reconstruct the source subspace."""
+    package=Path(package)
+    if package.is_symlink() or {p.name for p in package.iterdir()}!={"chart.npz","report.json","manifest.json"}:
+        raise ValueError("invalid chart evidence tree")
+    before=_inventory(package);sha=before["manifest.json"]
+    if expected_sha is not None and sha!=expected_sha:
+        raise ValueError("external chart manifest hash mismatch")
+    m=_json(package/"manifest.json")
+    if (set(m)!={"schema","version","files","source_receipt_sha256"} or m["schema"]!=SCHEMA
+        or m["version"]!=1 or m["files"]!={k:v for k,v in before.items() if k!="manifest.json"}):
+        raise ValueError("chart byte inventory mismatch")
+    report,arrays=observe(prior)
+    old=_json(package/"report.json")
+    for key in ("schema","version","source_receipt_sha256","source_generation_files",
+                "source_diagnostic_files","joined_nodes","fluid_cells","solid_cells",
+                "native_newton_rows","pressure_rows_frozen","native_checkpoint_modified",
+                "full_dae_state_qualified"):
+        if old.get(key)!=report[key]:raise ValueError("chart source/report identity mismatch")
+    if m["source_receipt_sha256"]!=report["source_receipt_sha256"]:
+        raise ValueError("chart receipt binding mismatch")
+    with np.load(package/"chart.npz",allow_pickle=False) as z:
+        if len(z.files)!=len(arrays) or set(z.files)!=set(arrays):
+            raise ValueError("incomplete chart array set")
+        for key,want in arrays.items():
+            got=z[key]
+            if got.shape!=want.shape or got.dtype.kind!=want.dtype.kind:
+                raise ValueError("chart array shape/type mismatch: "+key)
+            if key.endswith("_basis"):
+                if not np.isfinite(got).all() or np.linalg.norm(got.T@got-np.eye(got.shape[1]))>1e-10:
+                    raise ValueError("stored chart basis not orthonormal")
+                # Bases can rotate within a degenerate nullspace. Compare
+                # subspaces by projection, not individual basis signs.
+                if np.linalg.norm(got-want@(want.T@got))>1e-10:
+                    raise ValueError("stored chart basis differs from verified subspace")
+            elif got.dtype.kind=="f":
+                if not np.allclose(got,want,rtol=1e-11,atol=1e-12):
+                    raise ValueError("chart operand mismatch: "+key)
+            elif not np.array_equal(got,want):
+                raise ValueError("chart integer/semantic map mismatch: "+key)
+    if _inventory(package)!=before:raise ValueError("chart changed during replay")
+    # Only recomputed diagnostics are returned, never trust old floating
+    # report fields as independently validated observations.
+    return {**report,"chart_manifest_sha256":sha,"externally_anchored":expected_sha is not None,
+            "independent_chart_replay_passed":True}
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("prior",type=Path);p.add_argument("destination",type=Path)
-    a=p.parse_args();print(json.dumps(publish(a.prior,a.destination),indent=2,allow_nan=False))
+    sub=p.add_subparsers(dest="cmd",required=True)
+    s=sub.add_parser("prepare");s.add_argument("prior",type=Path);s.add_argument("destination",type=Path)
+    s=sub.add_parser("verify");s.add_argument("prior",type=Path);s.add_argument("destination",type=Path)
+    s.add_argument("--expected-sha256")
+    a=p.parse_args();out=publish(a.prior,a.destination) if a.cmd=="prepare" else verify_chart(a.prior,a.destination,a.expected_sha256)
+    print(json.dumps(out,indent=2,allow_nan=False))
