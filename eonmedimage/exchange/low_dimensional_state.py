@@ -164,6 +164,81 @@ def zero_algebraic(fixture,time,volume,ports):
             "valves":valves}
 
 
+
+def zero_directional_audit(fixture, time, volume, ports, direction, epsilon):
+    """Audit fixed-time, fixed-port storage derivatives, including valve kinks.
+
+    direction is dV/ds in SI m3 per dimensionless s. Backward secants
+    use (q(0)-q(-epsilon))/epsilon, not the negative directional
+    derivative. No temporal, history or native restart derivative is implied.
+    """
+    v = np.asarray(volume, float)
+    d = np.asarray(direction, float)
+    if d.shape != (3,) or not np.isfinite(d).all() or not math.isfinite(epsilon) or not 0 < epsilon <= 1:
+        raise ValueError("finite storage direction and bounded positive amplitude required")
+    base = zero_algebraic(fixture, time, v, ports)
+    plus = zero_algebraic(fixture, time, v + epsilon*d, ports)
+    minus = zero_algebraic(fixture, time, v - epsilon*d, ports)
+    e = base["elastance_pa_m3"]
+    dp = np.r_[0., 0., e*d]
+    if not np.isfinite(dp).all():
+        raise ValueError("nonfinite pressure direction")
+    # A conservative roundoff scale includes the cancellation in V-Vref.
+    ref = np.array([fixture[k]["reference_volume_m3"] for k in ("pump", "arterial", "venous")])
+    pscale = np.r_[np.abs(ports), np.abs(e)*(np.abs(v)+np.abs(ref)+epsilon*np.abs(d))]
+    branches = {}
+    for i, (name, src, dst, valve, key) in enumerate(BRANCHES):
+        a, b = NODES.index(src), NODES.index(dst)
+        resistance = float(fixture[key])
+        if not math.isfinite(resistance) or resistance <= 0:
+            raise ValueError("finite positive branch resistance required")
+        margin = float(base["pressure_pa"][a]-base["pressure_pa"][b])
+        slope = float(dp[a]-dp[b])
+        if not valve or margin > 0:
+            right = left = slope/resistance
+        elif margin < 0:
+            right = left = 0.
+        else:
+            right, left = max(slope, 0.)/resistance, min(slope, 0.)/resistance
+
+        def increment(delta):
+            # Stable difference of two hinge values without subtracting
+            # large nearly equal positive pressure margins.
+            if not valve:
+                return delta
+            return max(delta, -margin) if margin >= 0 else max(margin+delta, 0.)
+
+        predicted = np.array([increment(epsilon*slope), -increment(-epsilon*slope)])/(resistance*epsilon)
+        observed = np.array([plus["flow_m3_s"][i]-base["flow_m3_s"][i],
+                             base["flow_m3_s"][i]-minus["flow_m3_s"][i]])/epsilon
+        tolerance = 128*np.finfo(float).eps*((pscale[a]+pscale[b])/resistance/epsilon
+                    + abs(slope)/resistance + np.max(np.abs(predicted)))
+        error = np.abs(observed-predicted)
+        if not np.isfinite(np.r_[predicted, observed, tolerance, right, left]).all() or np.any(error > tolerance):
+            raise ValueError("directional secant inconsistent with fixed-time branch law: "+name)
+        crossing = None
+        if valve and slope != 0:
+            root = -margin/slope
+            if math.isfinite(root) and -epsilon <= root <= epsilon:
+                crossing = float(root)
+        branches[name] = {
+            "ideal_valve": valve, "pressure_margin_pa": margin,
+            "pressure_direction_pa": slope,
+            "right_derivative_m3_s": float(right), "left_derivative_m3_s": float(left),
+            "predicted_forward_backward_m3_s": predicted.tolist(),
+            "observed_forward_backward_m3_s": observed.tolist(),
+            "observed_centered_m3_s": float(np.mean(observed)),
+            "maximum_secant_error_m3_s": float(np.max(error)),
+            "roundoff_budget_m3_s": float(tolerance),
+            "switch_location_dimensionless": crossing,
+            "smooth_on_closed_probe_interval": bool(not valve or crossing is None),
+            "at_nonsmooth_base": bool(valve and margin == 0 and slope != 0),
+        }
+    return {"epsilon": float(epsilon), "pressure_direction_pa": dp.tolist(),
+            "branches": branches, "fixed_time_and_ports": True,
+            "native_restart_qualified": False}
+
+
 def _yaml_identity_matches(actual,expected):
     # YAML::Dump can retain a JSON exponent such as 1e-05, which YAML
     # 1.1 readers may classify as text. Compare using the exact expected
