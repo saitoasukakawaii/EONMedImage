@@ -58,10 +58,32 @@ def geometry_jacobian(chart, physical, solid_d, extension):
     return B,J,V
 
 
-def _rank(s, cutoff):
-    if np.any((s>=cutoff/10)&(s<=10*cutoff)):
-        raise ValueError("ambiguous joint tangent rank")
-    return int(np.count_nonzero(s>cutoff))
+def _rank_interval(s, cutoff):
+    """Retain the original decade-wide ambiguity band, without selecting a rank."""
+    uncertain = (s>=cutoff/10)&(s<=10*cutoff)
+    lower = int(np.count_nonzero(s>10*cutoff))
+    upper = int(np.count_nonzero(s>=cutoff/10))
+    return {"cutoff":float(cutoff), "rank_lower":lower, "rank_upper":upper,
+            "ambiguous_singular_values":s[uncertain].tolist()}
+
+
+def _wall_seed_projection(R, raw):
+    """Exclude even the ambiguous wall modes: a stricter trial subspace.
+
+    No exact rank is asserted when the spectrum intersects the ambiguity
+    band. This is a conservative numerical screen, not a resolved rank
+    or permission to relax the subsequent full residual and finite gates.
+    """
+    if not len(R):
+        return raw.copy(), np.empty(0), {
+            "cutoff":0., "rank_lower":0, "rank_upper":0,
+            "ambiguous_singular_values":[],
+        }
+    _,t,W=np.linalg.svd(R,full_matrices=False)
+    interval=_rank_interval(t,1e-10*max(1.,float(t[0])))
+    rowspace=W[:interval["rank_upper"]]
+    projected=raw-rowspace.T@(rowspace@raw)
+    return projected,t,interval
 
 
 def select_tangent(B, J, volume, raw, *, length_scale_m, velocity_scale_m_s,
@@ -95,12 +117,24 @@ def select_tangent(B, J, volume, raw, *, length_scale_m, velocity_scale_m_s,
     if len(A):
         U,s,Vh=np.linalg.svd(A,full_matrices=False)
         cutoff=1e-11*max(1.,float(s[0]))
-        rank=_rank(s,cutoff)
+        velocity_interval=_rank_interval(s,cutoff)
+        if velocity_interval["ambiguous_singular_values"]:
+            # A questionable velocity range must never be eliminated as
+            # though it were known. Preserve spectrum and fail closed.
+            return {"state":"AMBIGUOUS_VELOCITY_RANK",
+                    "velocity_rank":None,"wall_constraint_rank":None,
+                    "wall_nullity":None,"wall_coordinates":nw,
+                    "velocity_singular_values":s.tolist(),
+                    "velocity_rank_interval":velocity_interval,
+                    "finite_candidate_qualified":False},None
+        rank=velocity_interval["rank_upper"]
         Ur=U[:,:rank]
         obstruction=G-Ur@(Ur.T@G)
     else:
         s=np.empty(0)
         rank=0
+        velocity_interval={"cutoff":0.,"rank_lower":0,"rank_upper":0,
+                           "ambiguous_singular_values":[]}
         obstruction=G
     blocks=[obstruction]
     vn=float(np.linalg.norm(volume))
@@ -115,26 +149,27 @@ def select_tangent(B, J, volume, raw, *, length_scale_m, velocity_scale_m_s,
     R=np.vstack(blocks)
     if R.size>LIMIT:
         raise ValueError("joint wall constraint budget exceeded")
-    if len(R):
-        _,t,W=np.linalg.svd(R,full_matrices=False)
-        cutoff=1e-10*max(1.,float(t[0]))
-        r=_rank(t,cutoff)
-        rowspace=W[:r]
-        projected=raw-rowspace.T@(rowspace@raw)
-    else:
-        t=np.empty(0)
-        r=0
-        projected=raw.copy()
+    projected,t,wall_interval=_wall_seed_projection(R,raw)
+    r=wall_interval["rank_upper"]
+    ambiguous=bool(wall_interval["ambiguous_singular_values"])
     raw_norm=float(np.linalg.norm(raw))
     retained=float(np.linalg.norm(projected))
     if not np.isfinite([raw_norm,retained]).all() or raw_norm==0:
         raise ValueError("empty joint wall seed")
-    report={"velocity_rank":rank,"wall_constraint_rank":r,"wall_nullity":nw-r,
+    report={"velocity_rank":rank,
+            "velocity_rank_interval":velocity_interval,
+            "wall_constraint_rank":None if ambiguous else r,
+            "wall_nullity":None if ambiguous else nw-r,
+            "wall_rank_interval":wall_interval,
+            "conservative_wall_rank":r,"conservative_wall_nullity":nw-r,
+            "wall_rank_resolved":not ambiguous,
+            "ambiguous_wall_modes_excluded":ambiguous,
             "wall_coordinates":nw,"velocity_singular_values":s.tolist(),
             "wall_singular_values":t.tolist(),
             "retained_seed_fraction":retained/raw_norm}
     if retained<=1e-8*raw_norm:
-        return {**report,"state":"NO_USABLE_WALL_TANGENT"},None
+        return {**report,"state":"NO_USABLE_WALL_TANGENT",
+                "finite_candidate_qualified":False},None
     wall=projected/retained
     if rank:
         dv=-Vh[:rank].T@((Ur.T@(G@wall))/s[:rank])
@@ -146,7 +181,8 @@ def select_tangent(B, J, volume, raw, *, length_scale_m, velocity_scale_m_s,
     if (not np.isfinite([residual,wall_residual]).all()
             or residual>budget or wall_residual>1e-9*max(1.,np.sqrt(nw))):
         raise ValueError("joint tangent fails independent linear residual")
-    return {**report,"state":"LINEAR_TANGENT_COMPUTED",
+    return {**report,"state":"CONSERVATIVE_LINEAR_TANGENT_COMPUTED" if ambiguous
+                              else "LINEAR_TANGENT_COMPUTED",
             "linear_constraint_residual":residual,"linear_constraint_budget":budget,
             "wall_constraint_residual":wall_residual,
             "first_volume_variation_m2":float(volume@wall),
