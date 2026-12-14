@@ -81,3 +81,25 @@ def test_successive_beat_ratios_and_sign_without_floquet_inference():
     assert z["comparisons"][-1]["observed_norm_ratio"] is None
     with pytest.raises(ValueError,match="three complete"):
         compare_cycles(a.points,displacement[:-1],velocity[:-1],phases,0,.8)
+
+
+def test_pinned_eonmesh_axial_domains_have_bidirectional_coverage():
+    tube=pytest.importorskip("eonmesh.tube")
+    base={"type":"tube","stations":[{"x":0,"radius":20,"thickness":3},
+          {"x":40,"radius":20,"thickness":3}],
+          "sectors":8,"radial_layers":3,"wall_layers":1,"growth":2.}
+    grids=[]
+    for h in (20.,10.,5.):
+        points,cells,regions,_=tube.generate({**base,"axial_size":h},.001)
+        domains={}
+        for tag in (tube.FLUID,tube.SOLID):
+            t=cells[regions==tag]
+            ids,inv=np.unique(t,return_inverse=True)
+            domains[tag]=TetGrid(points[ids],inv.reshape(t.shape))
+        grids.append(domains)
+    for a,b in zip(grids,grids[1:]):
+        for tag in (tube.FLUID,tube.SOLID):
+            x,y=a[tag],b[tag]
+            r=CrossGrid(x,y).compare(x.points[None,:,:],y.points[None,:,:])
+            assert r["grid_a_quadrature"]["spacetime_rms"]<1e-12
+            assert r["grid_b_quadrature"]["spacetime_rms"]<1e-12
