@@ -157,3 +157,7 @@ never publish a release or authorize medical use through this audit.
 See docs/AI_HPC_PIPELINE.md. Require a frozen shared workspace and
 approved rank layout. Preserve complete epochs; do not claim GPU
 speedup from CPU regression or silently migrate v1 checkpoints.
+
+## FSDP2 checkpoint probe
+See docs/AI_SHARD_REPLAY.md. Do not equate DCP CPU control with
+CUDA FSDP2 qualification or migrate real training checkpoints.
