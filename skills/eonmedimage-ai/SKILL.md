@@ -161,3 +161,8 @@ speedup from CPU regression or silently migrate v1 checkpoints.
 ## FSDP2 checkpoint probe
 See docs/AI_SHARD_REPLAY.md. Do not equate DCP CPU control with
 CUDA FSDP2 qualification or migrate real training checkpoints.
+
+## Unified local inference
+See docs/AI_LOCAL_INFERENCE.md. Require pinned weights, explicit
+operator settings and local evidence paths; do not equate a cached
+engine or reference-free prediction with clinical qualification.

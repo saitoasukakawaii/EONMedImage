@@ -14,12 +14,22 @@ ACTIONS={
  'Check dissection anatomy':('dissection-check',('Reviewed dissection directory',)),
  'Prepare 3D FSI':('prepare-fsi',('Reviewed dissection directory','Explicit physical case JSON','New case directory')),
  'Execute prepared FSI':('run-prepared',('Prepared case directory','Local EONSim executable')),
+ 'AI local inference':('ai-inference',('Frozen local inference request JSON','New evidence directory')),
+ 'AI check candidate':('ai-check',('Frozen local inference request JSON','Existing evidence directory','External evidence SHA256')),
 }
 
 
 def command(action,paths):
     if action not in ACTIONS or len(paths)!=len(ACTIONS[action][1]) or any(not isinstance(x,str) or not x.strip() or x.startswith('-') for x in paths):
         raise ValueError('choose workflow and complete all local paths')
+    if action in ('AI local inference','AI check candidate'):
+        import re
+        args=[str(Path(x).expanduser().absolute()) for x in paths[:2]]
+        verb='run' if action=='AI local inference' else 'check'
+        if verb=='check':
+            if not re.fullmatch(r'[0-9a-f]{64}',paths[2]): raise ValueError('external SHA256 required')
+            args.append(paths[2])
+        return [sys.executable,'-m','eonmedimage.ai_pipeline.local_inference',verb,*args]
     return [sys.executable,'-m','eonmedimage',ACTIONS[action][0],*[str(Path(x).expanduser().absolute()) for x in paths]]
 
 
