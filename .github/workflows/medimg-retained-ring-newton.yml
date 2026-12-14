@@ -1,0 +1,209 @@
+name: MEDIMG retained ring Newton and native continuation
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/window_ring_newton.py'
+      - 'scripts/active_retained_ring_jacobian.py'
+      - 'scripts/active_native_ring_newton.py'
+      - 'scripts/active_ring_continuation.py'
+      - 'scripts/native_ring_candidate/**'
+      - 'tests/test_medimg_window_ring_newton.py'
+      - '.github/workflows/medimg-retained-ring-newton.yml'
+  workflow_dispatch:
+    inputs:
+      one_run_id:
+        description: Reviewed successful 04J producer run ID
+        required: true
+        type: string
+      one_head_sha:
+        description: Reviewed exact 04J producer commit
+        required: true
+        type: string
+      one_manifest_sha256:
+        description: Independently recorded 04J manifest SHA-256
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  manufactured:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m compileall -q eonmedimage/exchange/window_ring_newton.py scripts/active_retained_ring_jacobian.py scripts/active_native_ring_newton.py scripts/active_ring_continuation.py
+      - run: python -m pytest -q tests/test_medimg_window_ring_newton.py tests/test_medimg_finite_window_pressure_jacobian.py
+  native-qualification:
+    # No unreviewed or queued 04J run may be used as a native producer.
+    # Pin the reviewed anchor in PR CI after #99 succeeds; until then
+    # an explicit dispatch is available on a checkout containing 04J.
+    if: github.event_name == 'workflow_dispatch'
+    needs: manufactured
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      ONE_RUN_ID: ${{ inputs.one_run_id }}
+      ONE_HEAD_SHA: ${{ inputs.one_head_sha }}
+      ONE_MANIFEST: ${{ inputs.one_manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - name: Check reviewed producer identities
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$ONE_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$ONE_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ONE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          verify() {
+            local run="$1" sha="$2" workflow="$3" name="$4" output="$5"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$output"
+            jq -e --arg sha "$sha" --arg path "$workflow" --arg name "$name" '
+              .status=="completed" and .conclusion=="success" and .head_sha==$sha
+              and .name==$name and (.path|startswith($path))
+            ' "$output"
+          }
+          verify 49270415565 9104da63db4096670ea8169544efe626fa433682 .github/workflows/medimg-native-0d-pressure-response.yml 'MEDIMG native retained 0D pressure response' zero-producer.json
+          verify "$ONE_RUN_ID" "$ONE_HEAD_SHA" .github/workflows/medimg-native-1d-pressure-response.yml 'MEDIMG native retained 1D pressure response' one-producer.json
+          verify 49241448088 49cf80a80b86241d2ef9ab2318f5d047b19d3ae0 .github/workflows/medimg-native-3d-pressure-response.yml 'MEDIMG native retained 3D pressure response' three-producer.json
+          test -f scripts/native_1d_pressure_response/probe.cpp
+          test -f eonmedimage/exchange/native_1d_pressure_response.py
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py pyyaml
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-first-window-axial-evidence
+          run-id: 49188002397
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: prior-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-native-0d-pressure-response
+          run-id: 49270415565
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: zero-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-native-1d-pressure-response
+          run-id: ${{ inputs.one_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: one-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-native-3d-pressure-response
+          run-id: 49241448088
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: three-evidence
+      - name: 04K independently reconstruct and assemble native response
+        run: |
+          set -euo pipefail
+          python scripts/active_retained_ring_jacobian.py prior-evidence zero-evidence one-evidence three-evidence ring-assembly --one-manifest "$ONE_MANIFEST" | tee ring-assembly.json
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio0D
+          ref: 01d285332ca03dda19558f3aeb7b230e3ce13f57
+          path: upstream-cardio0d
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio1D
+          ref: 7b446c23290821bd0c92e03e1230971c8901f780
+          path: upstream-cardio1d
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardioCoupling
+          ref: fb4419b0b3e56a053c5d061953e454108e3a92c3
+          path: upstream-coupling
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONSim-new
+          ref: 04eaf9c7c67f3779a50cffded95d22808c7bb5ac
+          path: upstream-eonsim
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran libeigen3-dev libfftw3-dev libyaml-cpp-dev ninja-build
+      - name: Apply exact native overlays
+        run: |
+          set -euo pipefail
+          git -C upstream-cardio1d apply --check "$PWD/upstream-coupling/patches/cardio1d-state-2515d1f1.patch"
+          git -C upstream-cardio1d apply "$PWD/upstream-coupling/patches/cardio1d-state-2515d1f1.patch"
+          python scripts/native_1d_pressure_response/apply_overlay.py upstream-cardio1d
+          git -C upstream-cardio1d diff > native-1d-overlay.diff
+          git -C upstream-eonsim apply --check "$PWD/upstream-coupling/patches/eonsim-external-window-04eaf9c7.patch"
+          git -C upstream-eonsim apply "$PWD/upstream-coupling/patches/eonsim-external-window-04eaf9c7.patch"
+          git -C upstream-eonsim apply --check "$PWD/patches/eonsim-circumferential-support-04eaf9c7.patch"
+          git -C upstream-eonsim apply "$PWD/patches/eonsim-circumferential-support-04eaf9c7.patch"
+      - uses: actions/cache@v4
+        with:
+          path: upstream-eonsim/.cloud/mamba/pkgs
+          key: medimg-eonsim-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('upstream-eonsim/environments/petsc-3.23.7-linux-64.lock') }}
+      - run: bash upstream-eonsim/scripts/cloud/restore.sh 3.23.7
+      - name: Build locked native ring drivers and qualify 04L through 04N
+        shell: bash
+        run: |
+          set -euo pipefail
+          MEDIMG_PYTHON="$(command -v python)"
+          state="$PWD/upstream-eonsim/.cloud"
+          export MAMBA_ROOT_PREFIX="$state/mamba"
+          eval "$("$state/micromamba" shell hook -s bash)"
+          micromamba activate "$state/petsc-3.23.7"
+          export LD_LIBRARY_PATH="$CONDA_PREFIX/lib" LIBRARY_PATH="$CONDA_PREFIX/lib"
+          export PKG_CONFIG_PATH="$CONDA_PREFIX/lib/pkgconfig" PETSC_DIR="$CONDA_PREFIX"
+          export CC="$CONDA_PREFIX/bin/gcc" CXX="$CONDA_PREFIX/bin/g++" FC=/usr/bin/gfortran
+          unset PETSC_ARCH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CMAKE_PREFIX_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+          export OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,sm,tcp OMPI_MCA_rmaps_base_oversubscribe=1
+          export PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe
+          test "$(pkg-config --modversion PETSc)" = 3.23.7
+          cmake -S scripts/native_ring_candidate -B build-native-ring -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DMPIEXEC_EXECUTABLE="$CONDA_PREFIX/bin/mpiexec" \
+            -DEON_COUPLING_SOURCE="$PWD/upstream-coupling" -DEON_CARDIO0D_SOURCE_DIR="$PWD/upstream-cardio0d" \
+            -DEON_CARDIO1D_SOURCE_DIR="$PWD/upstream-cardio1d" -DEON_COUPLING_EONSIM_SOURCE_DIR="$PWD/upstream-eonsim" \
+            -DDEONSIM_VERIFY_LOCKED_RUNTIME=ON -DEONSIM_BLAS_LAPACK_PROVIDER=OPENBLAS \
+            -DEONSIM_ENABLE_OPENMP=OFF -DEONSIM_ENABLE_ELEMENT_SIMD=OFF
+          cmake --build build-native-ring --target medimg-native-0d-pressure-response medimg-native-1d-pressure-response medimg-native-ring-candidate medimg-native-active-multiscale --parallel 2
+          sha256sum build-native-ring/medimg-native-* > native-build.sha256
+          export PETSC_OPTIONS="-fsi_matrix_free"
+          assembly="$(jq -er .manifest_sha256 ring-assembly.json)"
+          "$MEDIMG_PYTHON" scripts/active_native_ring_newton.py prior-evidence ring-assembly \
+            build-native-ring/medimg-native-0d-pressure-response build-native-ring/medimg-native-1d-pressure-response \
+            build-native-ring/medimg-native-ring-candidate ring-newton \
+            --assembly-manifest "$assembly" --mpiexec "$CONDA_PREFIX/bin/mpiexec" | tee ring-newton.json
+          newton="$(jq -er .manifest_sha256 ring-newton.json)"
+          "$MEDIMG_PYTHON" scripts/active_ring_continuation.py prior-evidence ring-newton \
+            build-native-ring/medimg-native-active-multiscale ring-continuation \
+            --newton-manifest "$newton" --mpiexec "$CONDA_PREFIX/bin/mpiexec" | tee ring-continuation.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-native-ring-newton-and-continuation
+          path: |
+            zero-producer.json
+            one-producer.json
+            three-producer.json
+            ring-assembly/
+            ring-assembly.json
+            ring-newton/
+            ring-newton.json
+            ring-continuation/
+            ring-continuation.json
+            native-1d-overlay.diff
+            native-build.sha256
