@@ -68,3 +68,23 @@ def test_reject_velocity_changed_before_geometry_recovery():
     c,a,d=prism();changed=a.copy();changed[0,0]+=1
     with pytest.raises(ValueError,match="already changed velocity"):
         recover_flux_velocity(c,a,d,changed,d,1060.,1100.)
+
+
+@pytest.mark.parametrize("velocity_scale", [1e-9, 1., 1e9])
+def test_projection_roundoff_scale_preserves_strict_zero_row_check(velocity_scale):
+    from eonmedimage.exchange.cap_flux_projection import _check, _projection_roundoff
+
+    rows = np.array([[2., 0.], [0., 0.]])
+    delta = np.array([0., velocity_scale])
+    budget = _projection_roundoff(rows, delta)
+    assert budget[0] > 0. and budget[1] == 0.
+    tiny_residual = np.array([np.finfo(float).eps*velocity_scale, 0.])
+    _check(tiny_residual, np.zeros(2), np.abs(tiny_residual), 5e-9,
+           "invalid projection", roundoff=budget)
+    physical_defect = np.array([1e-6*velocity_scale, 0.])
+    with pytest.raises(ValueError, match="invalid projection"):
+        _check(physical_defect, np.zeros(2), np.abs(physical_defect), 5e-9,
+               "invalid projection", roundoff=budget)
+    with pytest.raises(ValueError, match="invalid projection"):
+        _check(np.array([0., velocity_scale]), np.zeros(2), np.zeros(2), 5e-9,
+               "invalid projection", roundoff=budget)
