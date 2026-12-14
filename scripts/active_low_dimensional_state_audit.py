@@ -12,7 +12,7 @@ from active_torsion_audit import joined_reference
 from active_evidence_review import _inventory,_json
 from eonmedimage.exchange.bundle import digest,dump_json
 from eonmedimage.exchange.low_dimensional_state import (
-    LowChart,outer_payload,zero_state,one_state,zero_algebraic)
+    LowChart,outer_payload,zero_state,one_state,zero_algebraic,zero_directional_audit,compare_chart_report,verify_basis_replay)
 
 SCHEMA="eonmedimage.retained-low-dimensional-state"
 MODES=("storage","area","flow","redistribution")
@@ -134,7 +134,32 @@ def prepare(prior,dest):
     return {**report,"manifest_sha256":digest(dest/"manifest.json")}
 
 
-def verify(prior,dest,expected_sha=None):
+
+def directional_report(prior, report, arrays, manifest_sha):
+    """Use freshly independently replayed operands, not an archived oracle."""
+    fixture = _json(Path(prior)/"prior-evidence/active-evidence/fixture.json")
+    stages = {}
+    for name, stage in report["stages"].items():
+        prefix = name+"_"
+        v = arrays[prefix+"storage"]
+        # The fixed prescribed pressures are the first two entries of
+        # each independently replayed 0D algebraic candidate.
+        ports = arrays[prefix+"storage_full_plus_zero_pressure_pa"][:2]
+        probes = {}
+        for mode in MODES:
+            direction = arrays[prefix+"scales"][:3]*arrays[prefix+"direction_"+mode][:3]
+            probes[mode] = {
+                label: zero_directional_audit(fixture, stage["time_s"], v, ports, direction, eps)
+                for label, eps in zip(("full", "half"), AMPLITUDES)}
+        stages[name] = probes
+    return {"schema": "eonmedimage.retained-zero-dimensional-directional-audit",
+            "version": 1, "chart_manifest_sha256": manifest_sha,
+            "prior_receipt_sha256": report["prior_receipt_sha256"],
+            "stages": stages, "native_restart_qualified": False,
+            "scope": "fixed-time and fixed-port 0D algebraic directional secants; no history, 1D or coupled return-map derivative"}
+
+
+def verify(prior,dest,expected_sha=None,directional_output=None):
     dest=Path(dest)
     if dest.is_symlink() or {p.name for p in dest.iterdir()}!={"operands.npz","report.json","manifest.json"}:
         raise ValueError("invalid low-dimensional chart evidence")
@@ -147,10 +172,7 @@ def verify(prior,dest,expected_sha=None):
     if m["prior_receipt_sha256"]!=report["prior_receipt_sha256"]:
         raise ValueError("source evidence identity mismatch")
     old=_json(dest/"report.json")
-    if old!=report:
-        # The same implementation and source should give the same report
-        # on this frozen audit run; no archived value is an oracle.
-        raise ValueError("independent report differs from archived report")
+    compare_chart_report(old,report)
     with np.load(dest/"operands.npz",allow_pickle=False) as data:
         if len(data.files)!=len(arrays) or set(data.files)!=set(arrays):raise ValueError("incomplete chart arrays")
         for k,v in arrays.items():
@@ -158,11 +180,21 @@ def verify(prior,dest,expected_sha=None):
             if got.shape!=v.shape or got.dtype.kind!=v.dtype.kind:
                 raise ValueError("chart operand shape/type mismatch")
             if k.endswith("_basis"):
-                if (not np.isfinite(got).all() or np.linalg.norm(got.T@got-np.eye(got.shape[1]))>1e-10
-                    or np.linalg.norm(got-v@(v.T@got))>1e-10):
-                    raise ValueError("stored chart basis differs from independently derived subspace")
+                stage=k.removesuffix("_basis")
+                verify_basis_replay(got,v,arrays[stage+"_inventory_gradient"],
+                                    old["stages"][stage],report["stages"][stage])
             elif not np.array_equal(got,v):raise ValueError("chart operand mismatch: "+k)
     if _inventory(dest)!=before:raise ValueError("chart changed during review")
+    if directional_output is not None:
+        if expected_sha is None:
+            raise ValueError("externally anchored chart manifest required for directional report")
+        out=Path(directional_output).absolute()
+        if out.exists() or out.is_symlink() or any(out.resolve().is_relative_to(p.resolve()) for p in (Path(prior),dest)):
+            raise ValueError("new directional report outside retained evidence required")
+        extra=directional_report(prior,report,arrays,sha)
+        encoded=json.dumps(extra,indent=2,allow_nan=False)+"\n"
+        with out.open("x",encoding="utf-8") as stream:
+            stream.write(encoded)
     return {**report,"manifest_sha256":sha,"independent_replay_passed":True,
             "externally_anchored":expected_sha is not None}
 
@@ -171,7 +203,7 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     s=p.add_subparsers(dest="cmd",required=True)
     a=s.add_parser("prepare");a.add_argument("prior",type=Path);a.add_argument("destination",type=Path)
-    a=s.add_parser("verify");a.add_argument("prior",type=Path);a.add_argument("destination",type=Path);a.add_argument("--expected-sha256")
+    a=s.add_parser("verify");a.add_argument("prior",type=Path);a.add_argument("destination",type=Path);a.add_argument("--expected-sha256");a.add_argument("--directional-output",type=Path)
     args=p.parse_args()
     print(json.dumps(prepare(args.prior,args.destination) if args.cmd=="prepare" else
-        verify(args.prior,args.destination,args.expected_sha256),indent=2,allow_nan=False))
+        verify(args.prior,args.destination,args.expected_sha256,args.directional_output),indent=2,allow_nan=False))

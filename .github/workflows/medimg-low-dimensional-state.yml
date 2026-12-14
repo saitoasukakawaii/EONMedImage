@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           python scripts/active_low_dimensional_state_audit.py prepare prior low-dimensional-chart | tee chart-preparation.json
           sha="$(sha256sum low-dimensional-chart/manifest.json | cut -d' ' -f1)"
-          python scripts/active_low_dimensional_state_audit.py verify prior low-dimensional-chart --expected-sha256 "$sha" | tee chart-replay.json
+          python scripts/active_low_dimensional_state_audit.py verify prior low-dimensional-chart --expected-sha256 "$sha" --directional-output valve-directional-audit.json | tee chart-replay.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,3 +52,4 @@ jobs:
             low-dimensional-chart/
             chart-preparation.json
             chart-replay.json
+            valve-directional-audit.json
