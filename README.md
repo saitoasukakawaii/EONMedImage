@@ -107,3 +107,7 @@ Inspect reviewed scalar images and aligned labels using three linked orthogonal 
 ## MEDIMG-IMAGING-04: reviewed tear morphometry
 
 Measure explicitly labelled tear volumes, physical TL/FL contact interfaces, geometric direction and optional reviewed planar polygon area with LPS centerline localization. Run `eonmedimage tear-morphometry local-spec.json new-report.json` or select Reviewed tear morphometry in the local workbench. See [tear morphometry documentation](docs/MEDIMG_IMAGING_04_TEAR.md). Research geometry only; no automatic tear diagnosis or flow interpretation.
+
+## MEDIMG-IMAGING-05: longitudinal dissection morphometry
+
+Subdivide reviewed centerlines with bounded physical spacing, summarize eligible true/false lumen sections without bridging invalid gaps, and optionally screen area reduction relative to explicitly reviewed reference intervals. Run `eonmedimage longitudinal-profile local-spec.json new-profile.json` or select Longitudinal dissection profile in the local workbench. See [longitudinal profile documentation](docs/MEDIMG_IMAGING_05_LONGITUDINAL.md). Research geometry only; no clinical stenosis grading.
