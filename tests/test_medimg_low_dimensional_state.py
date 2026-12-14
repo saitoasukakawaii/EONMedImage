@@ -150,3 +150,89 @@ def test_ideal_valve_active_set_is_not_smoothed():
     assert law["valves"]["mitral"]["open"] and law["flow_m3_s"][2]>0
     positive[2]-=2e-10
     assert zero_algebraic(f,t,positive,p)["flow_m3_s"][2]==0
+
+
+def test_zero_directional_audit_at_exact_valve_kink():
+    from eonmedimage.exchange.low_dimensional_state import zero_directional_audit
+    f = fixture()
+    v = np.array([f[k]["reference_volume_m3"] for k in ("pump", "arterial", "venous")])
+    d = np.array([1e-9, -1e-9, 0.])
+    out = zero_directional_audit(f, .00625, v, np.zeros(2), d, .1)
+    mitral, aortic = (out["branches"][k] for k in ("mitral", "aortic"))
+    assert mitral["at_nonsmooth_base"] and aortic["at_nonsmooth_base"]
+    assert mitral["right_derivative_m3_s"] == 0.
+    assert mitral["left_derivative_m3_s"] < 0.
+    assert aortic["right_derivative_m3_s"] > 0.
+    assert aortic["left_derivative_m3_s"] == 0.
+    for arm in (mitral, aortic):
+        assert arm["switch_location_dimensionless"] == 0.
+        assert not arm["smooth_on_closed_probe_interval"]
+        assert arm["maximum_secant_error_m3_s"] <= arm["roundoff_budget_m3_s"]
+        assert arm["observed_centered_m3_s"] == pytest.approx(
+            .5*(arm["right_derivative_m3_s"]+arm["left_derivative_m3_s"]), abs=1e-18)
+
+
+def test_zero_directional_audit_finite_crossing_and_shrunk_probe():
+    from eonmedimage.exchange.low_dimensional_state import zero_directional_audit
+    f = fixture()
+    v = np.array([f[k]["reference_volume_m3"] for k in ("pump", "arterial", "venous")])
+    # Aortic baseline margin is positive; the negative full arm closes it.
+    d = np.array([1e-9, -1e-9, 0.])
+    v[0] += .15e-9
+    full = zero_directional_audit(f, .00625, v, np.zeros(2), d, .1)["branches"]["aortic"]
+    half = zero_directional_audit(f, .00625, v, np.zeros(2), d, .05)["branches"]["aortic"]
+    assert full["switch_location_dimensionless"] == pytest.approx(-.075, abs=1e-10)
+    assert not full["smooth_on_closed_probe_interval"]
+    assert not full["at_nonsmooth_base"]
+    assert half["smooth_on_closed_probe_interval"]
+    assert full["right_derivative_m3_s"] == full["left_derivative_m3_s"]
+    assert full["observed_centered_m3_s"] < full["right_derivative_m3_s"]
+    assert half["observed_centered_m3_s"] == pytest.approx(half["right_derivative_m3_s"], abs=1e-18)
+    with pytest.raises(ValueError):
+        zero_directional_audit(f, .00625, v, np.zeros(2), d, 0.)
+    with pytest.raises(ValueError):
+        zero_directional_audit(f, .00625, v, np.zeros(2), [0., np.nan, 0.], .1)
+
+
+def test_zero_directional_audit_zero_storage_direction():
+    from eonmedimage.exchange.low_dimensional_state import zero_directional_audit
+    f, t, p, v, *_ = checkpoints()
+    out = zero_directional_audit(f, t, v, p[[0, 2]], np.zeros(3), .1)
+    for branch in out["branches"].values():
+        assert branch["observed_forward_backward_m3_s"] == [0., 0.]
+        assert branch["right_derivative_m3_s"] == branch["left_derivative_m3_s"] == 0.
+        assert branch["smooth_on_closed_probe_interval"]
+
+
+def test_cross_runner_basis_diagnostics_checked_by_invariants():
+    import copy
+    from eonmedimage.exchange.low_dimensional_state import compare_chart_report, verify_basis_replay
+    chart=LowChart.build(5,.004)
+    b=chart.basis
+    a=b[:,::-1].copy()
+    a[:,0]*=-1
+    g=chart.inventory_gradient
+    def stage(z):
+        return {"basis_orthogonality_frobenius":float(np.linalg.norm(z.T@z-np.eye(z.shape[1]))),
+                "inventory_tangent_residual_m3":float(np.linalg.norm(g@z)),
+                "time_s":.00625,"candidate":{"valve_open":True,"volume_m3":1e-5}}
+    old=stage(a);fresh=stage(b)
+    # Representation-dependent diagnostics may differ within roundoff.
+    old["basis_orthogonality_frobenius"]+=1e-15
+    old["inventory_tangent_residual_m3"]+=1e-16*np.linalg.norm(g)
+    def report(s):
+        return {"schema":"test","stages":{"source":s,"continued":s}}
+    compare_chart_report(report(old),report(fresh))
+    verify_basis_replay(a,b,g,old,fresh)
+    changed=copy.deepcopy(old);changed["candidate"]["valve_open"]=False
+    with pytest.raises(ValueError,match="candidate.valve_open"):
+        compare_chart_report(report(changed),report(fresh))
+    changed=copy.deepcopy(old);changed["candidate"]["volume_m3"]+=1e-16
+    with pytest.raises(ValueError,match="candidate.volume_m3"):
+        compare_chart_report(report(changed),report(fresh))
+    changed=copy.deepcopy(old);changed["basis_orthogonality_frobenius"]=1e-9
+    with pytest.raises(ValueError,match="basis diagnostic"):
+        verify_basis_replay(a,b,g,changed,fresh)
+    broken=a.copy();broken[:,0]+=g/np.linalg.norm(g)*.01
+    with pytest.raises(ValueError,match="basis diagnostic|subspace"):
+        verify_basis_replay(broken,b,g,old,fresh)

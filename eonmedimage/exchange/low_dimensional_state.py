@@ -164,6 +164,81 @@ def zero_algebraic(fixture,time,volume,ports):
             "valves":valves}
 
 
+
+def zero_directional_audit(fixture, time, volume, ports, direction, epsilon):
+    """Audit fixed-time, fixed-port storage derivatives, including valve kinks.
+
+    direction is dV/ds in SI m3 per dimensionless s. Backward secants
+    use (q(0)-q(-epsilon))/epsilon, not the negative directional
+    derivative. No temporal, history or native restart derivative is implied.
+    """
+    v = np.asarray(volume, float)
+    d = np.asarray(direction, float)
+    if d.shape != (3,) or not np.isfinite(d).all() or not math.isfinite(epsilon) or not 0 < epsilon <= 1:
+        raise ValueError("finite storage direction and bounded positive amplitude required")
+    base = zero_algebraic(fixture, time, v, ports)
+    plus = zero_algebraic(fixture, time, v + epsilon*d, ports)
+    minus = zero_algebraic(fixture, time, v - epsilon*d, ports)
+    e = base["elastance_pa_m3"]
+    dp = np.r_[0., 0., e*d]
+    if not np.isfinite(dp).all():
+        raise ValueError("nonfinite pressure direction")
+    # A conservative roundoff scale includes the cancellation in V-Vref.
+    ref = np.array([fixture[k]["reference_volume_m3"] for k in ("pump", "arterial", "venous")])
+    pscale = np.r_[np.abs(ports), np.abs(e)*(np.abs(v)+np.abs(ref)+epsilon*np.abs(d))]
+    branches = {}
+    for i, (name, src, dst, valve, key) in enumerate(BRANCHES):
+        a, b = NODES.index(src), NODES.index(dst)
+        resistance = float(fixture[key])
+        if not math.isfinite(resistance) or resistance <= 0:
+            raise ValueError("finite positive branch resistance required")
+        margin = float(base["pressure_pa"][a]-base["pressure_pa"][b])
+        slope = float(dp[a]-dp[b])
+        if not valve or margin > 0:
+            right = left = slope/resistance
+        elif margin < 0:
+            right = left = 0.
+        else:
+            right, left = max(slope, 0.)/resistance, min(slope, 0.)/resistance
+
+        def increment(delta):
+            # Stable difference of two hinge values without subtracting
+            # large nearly equal positive pressure margins.
+            if not valve:
+                return delta
+            return max(delta, -margin) if margin >= 0 else max(margin+delta, 0.)
+
+        predicted = np.array([increment(epsilon*slope), -increment(-epsilon*slope)])/(resistance*epsilon)
+        observed = np.array([plus["flow_m3_s"][i]-base["flow_m3_s"][i],
+                             base["flow_m3_s"][i]-minus["flow_m3_s"][i]])/epsilon
+        tolerance = 128*np.finfo(float).eps*((pscale[a]+pscale[b])/resistance/epsilon
+                    + abs(slope)/resistance + np.max(np.abs(predicted)))
+        error = np.abs(observed-predicted)
+        if not np.isfinite(np.r_[predicted, observed, tolerance, right, left]).all() or np.any(error > tolerance):
+            raise ValueError("directional secant inconsistent with fixed-time branch law: "+name)
+        crossing = None
+        if valve and slope != 0:
+            root = -margin/slope
+            if math.isfinite(root) and -epsilon <= root <= epsilon:
+                crossing = float(root)
+        branches[name] = {
+            "ideal_valve": valve, "pressure_margin_pa": margin,
+            "pressure_direction_pa": slope,
+            "right_derivative_m3_s": float(right), "left_derivative_m3_s": float(left),
+            "predicted_forward_backward_m3_s": predicted.tolist(),
+            "observed_forward_backward_m3_s": observed.tolist(),
+            "observed_centered_m3_s": float(np.mean(observed)),
+            "maximum_secant_error_m3_s": float(np.max(error)),
+            "roundoff_budget_m3_s": float(tolerance),
+            "switch_location_dimensionless": crossing,
+            "smooth_on_closed_probe_interval": bool(not valve or crossing is None),
+            "at_nonsmooth_base": bool(valve and margin == 0 and slope != 0),
+        }
+    return {"epsilon": float(epsilon), "pressure_direction_pa": dp.tolist(),
+            "branches": branches, "fixed_time_and_ports": True,
+            "native_restart_qualified": False}
+
+
 def _yaml_identity_matches(actual,expected):
     # YAML::Dump can retain a JSON exponent such as 1e-05, which YAML
     # 1.1 readers may classify as text. Compare using the exact expected
@@ -297,3 +372,61 @@ class LowChart:
                 "terminal_adjacent_cells_unchanged":True,"valves":derived["valves"],
                 "valve_active_set_changed":any(derived["valves"][k]["open"]!=original["valves"][k]["open"] for k in original["valves"])}
         return report,fields
+
+
+BASIS_DIAGNOSTICS = ("basis_orthogonality_frobenius", "inventory_tangent_residual_m3")
+
+
+def compare_chart_report(archived, fresh):
+    """Exact replay except representation-dependent SVD basis diagnostics.
+
+    The two excluded scalars are independently checked against the
+    corresponding stored/recomputed basis by verify_basis_replay.
+    Every other identity, physical value and active-set decision is exact.
+    """
+    def visit(a, b, path):
+        if type(a) is not type(b):
+            raise ValueError("chart report type mismatch: "+path)
+        if isinstance(b, dict):
+            if set(a) != set(b):
+                raise ValueError("chart report keys mismatch: "+path)
+            for k in b:
+                if path in ("report.stages.source", "report.stages.continued") and k in BASIS_DIAGNOSTICS:
+                    continue
+                visit(a[k], b[k], path+"."+k)
+        elif isinstance(b, list):
+            if len(a) != len(b):
+                raise ValueError("chart report length mismatch: "+path)
+            for i, (x, y) in enumerate(zip(a, b)):
+                visit(x, y, path+"["+str(i)+"]")
+        elif a != b:
+            raise ValueError("chart report value mismatch: "+path)
+    visit(archived, fresh, "report")
+
+
+def verify_basis_replay(archived, fresh, gradient, archived_stage, fresh_stage):
+    """Compare the tangent subspace, not the choice of orthonormal basis."""
+    a, b, g = (np.asarray(x, float) for x in (archived, fresh, gradient))
+    if (g.ndim != 1 or len(g)<2 or a.shape != (len(g), len(g)-1)
+            or b.shape != a.shape or not all(np.isfinite(x).all() for x in (a,b,g))):
+        raise ValueError("invalid tangent basis operands")
+    norm_g = float(np.linalg.norm(g))
+    if not math.isfinite(norm_g) or norm_g <= 0:
+        raise ValueError("invalid inventory gradient")
+    # Different BLAS kernels or basis orientations can change these
+    # near-zero diagnostic norms. Validate against independently
+    # recomputed invariants and explicitly bounded roundoff instead.
+    slack = 64*np.finfo(float).eps*math.sqrt(len(g))
+    for z, stage in ((a, archived_stage), (b, fresh_stage)):
+        orth = float(np.linalg.norm(z.T@z-np.eye(z.shape[1])))
+        tangent = float(np.linalg.norm(g@z))
+        for key, actual, limit, budget in (
+                (BASIS_DIAGNOSTICS[0], orth, 1e-10, slack),
+                (BASIS_DIAGNOSTICS[1], tangent, 1e-12*norm_g, slack*norm_g)):
+            recorded = stage[key]
+            if (type(recorded) not in (int,float) or not math.isfinite(recorded)
+                    or not math.isfinite(actual) or not 0 <= recorded <= limit
+                    or actual > limit or abs(recorded-actual) > budget):
+                raise ValueError("basis diagnostic inconsistent: "+key)
+    if np.linalg.norm(a-b@(b.T@a))>1e-10:
+        raise ValueError("stored chart basis differs from independently derived subspace")
