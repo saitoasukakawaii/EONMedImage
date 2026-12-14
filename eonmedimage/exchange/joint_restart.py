@@ -73,3 +73,23 @@ def audit_inventory(accepted, candidate):
             "candidate_total_m3": math.fsum(float(x) for x in candidate.values()),
             "total_defect_m3": defect, "total_budget_m3": budget,
             "separate_and_combined_inventory_preserved": True}
+
+
+def verify_cap_candidates(report, operand_names):
+    """Bind positive/negative cap arm records to exact available operands."""
+    cases = report["cases"]
+    expected = {s+"_"+a for s in ("full", "half") for a in ("plus", "minus")}
+    if set(cases) != expected:
+        raise ValueError("incomplete retained cap arms")
+    accepted = set()
+    for key, case in cases.items():
+        if case["state"] == "FLUX_KINEMATIC_CORRECTION_COMPUTED":
+            accepted.add(key)
+        elif (case["state"] != "INCOMPATIBLE_FLUX_AND_DIVERGENCE_TARGET"
+              or case.get("reason") not in ("incompatible velocity constraints",
+                                            "incompatible zero constraint row")):
+            raise ValueError("unrecognized cap arm result")
+    arrays = {k+suffix for k in accepted for suffix in ("_physical", "_solid_displacement")}
+    if set(operand_names) != arrays or report["compatible_arms"] != len(accepted):
+        raise ValueError("retained cap arms/operands mismatch")
+    return accepted
