@@ -57,3 +57,22 @@ cross-domain redistribution, pressure/momentum equilibrium, periodic
 return map or Floquet qualification. MEDIMG-136E must independently
 resolve instantaneous and historical interface/port consistency before
 attempting native coupled restart. No clinical validation is claimed.
+
+
+### Legacy native stdout receipt and current geometry coverage
+
+The first joint replay (run 49222339481) passed its twelve
+manufactured tests but failed before candidate composition: the
+retained 1D tee receipt begins with native solver initialization
+messages, not a JSON document. Verify the standalone strict report
+against the exact final serialized JSON in that immutable receipt.
+Only the pinned 1D receipt has this legacy exception; malformed,
+altered or nonterminal reports are rejected, and every original
+file hash and native operand audit remains mandatory.
+
+The retained cap projection from run 49217781088 recorded zero
+compatible geometry arms out of four. Preserve these negative
+records. A passing composition audit in this case establishes
+frozen-3D candidates only; it cannot qualify a perturbed-3D native
+restart. Future geometry compatibility work must use explicit
+physical constraints rather than widening the acceptance budgets.
