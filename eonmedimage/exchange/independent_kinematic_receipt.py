@@ -107,12 +107,15 @@ def verify_candidate(chart, source, source_d, candidate, candidate_d, q,
     # Check the dimensionless signed wall increment as in the original gate.
     _require(_norm(q[ext.wall]/eps-seed) <= .25,
              "signed wall budget exceeded")
+    rows = []
     for component in (1,2):
         row = np.array([float(chart.geometry_keys[i][2]==component) for i in ext.wall])
         if _norm(row):
-            row /= _norm(row)
-            _require(abs(row@seed) <= 1e-10 and abs(row@(q[ext.wall]/eps)) <= 1e-10,
-                     "excluded wall translation")
+            rows.append(row/_norm(row))
+    if rows:
+        T = np.asarray(rows)
+        _require(_norm(T@seed) <= 1e-10 and _norm(T@(q[ext.wall]/eps)) <= 1e-10,
+                 "excluded wall translation")
     Kq = ext.K@q
     harmonic = _norm(Kq[ext.interior])
     _require(harmonic <= 1e-10*max(_norm(Kq),np.finfo(float).tiny),
