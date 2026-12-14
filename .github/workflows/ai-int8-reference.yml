@@ -1,0 +1,25 @@
+name: AI INT8 static reference qualification
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/int8_reference.py'
+      - 'tests/test_ai_int8_reference.py'
+      - '.github/workflows/ai-int8-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  int8-reference-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]' 'onnx>=1.16,<2' 'onnxruntime>=1.19,<2'
+      - run: python -m pytest -q tests/test_ai_int8_reference.py
