@@ -79,3 +79,49 @@ def test_joint_chart_direction_preserves_first_order_constraints():
         translation=np.array([float(c.geometry_keys[i][2]==comp) for i in ext.wall])
         assert abs(translation@wall)<1e-10
     assert report["finite_candidate_qualified"] is False
+
+
+def test_uncertain_wall_modes_are_excluded_without_asserting_rank():
+    # Equal velocity rows make the first difference a wall constraint.
+    # A second independent wall constraint lies inside the ambiguity band.
+    B=np.array([[1.],[1.],[1.],[1.]])
+    J=np.array([[1.,0.,0.],[-1.,0.,0.],
+                [0.,1e-10,0.],[0.,-1e-10,0.]])
+    report,pair=select_tangent(B,J,[0.,0.,0.],[1.,1.,1.],
+                               length_scale_m=1.,velocity_scale_m_s=1.)
+    assert report["state"]=="CONSERVATIVE_LINEAR_TANGENT_COMPUTED"
+    assert report["wall_constraint_rank"] is None
+    assert report["wall_nullity"] is None
+    assert report["wall_rank_resolved"] is False
+    assert report["wall_rank_interval"]["rank_lower"]==1
+    assert report["wall_rank_interval"]["rank_upper"]==2
+    assert report["conservative_wall_nullity"]==1
+    assert report["ambiguous_wall_modes_excluded"] is True
+    wall,dv=pair
+    np.testing.assert_allclose(wall,[0.,0.,1.],atol=1e-12)
+    np.testing.assert_allclose(B@dv+J@wall,0.,atol=1e-12)
+    assert report["finite_candidate_qualified"] is False
+
+
+def test_ambiguous_velocity_range_is_not_eliminated():
+    B=np.array([[1.,0.],[1.,2e-11]])
+    J=np.zeros((2,2))
+    report,pair=select_tangent(B,J,[0.,0.],[1.,1.],
+                               length_scale_m=1.,velocity_scale_m_s=1.)
+    assert pair is None
+    assert report["state"]=="AMBIGUOUS_VELOCITY_RANK"
+    assert report["velocity_rank"] is None
+    assert report["velocity_rank_interval"]["rank_lower"]==1
+    assert report["velocity_rank_interval"]["rank_upper"]==2
+    assert report["finite_candidate_qualified"] is False
+
+
+def test_conservative_screen_can_remove_all_wall_directions():
+    B=np.array([[1.],[1.],[1.],[1.]])
+    J=np.array([[1.,0.],[-1.,0.],[0.,1e-10],[0.,-1e-10]])
+    report,pair=select_tangent(B,J,[0.,0.],[1.,1.],
+                               length_scale_m=1.,velocity_scale_m_s=1.)
+    assert pair is None
+    assert report["state"]=="NO_USABLE_WALL_TANGENT"
+    assert report["wall_constraint_rank"] is None
+    assert report["conservative_wall_nullity"]==0
