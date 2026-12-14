@@ -13,6 +13,10 @@ on:
       - '.github/workflows/medimg-retained-ring-newton.yml'
   workflow_dispatch:
     inputs:
+      reuse_qualified_root:
+        description: Resume from the reviewed 04K/04L archive; false only for a deliberately fresh study
+        type: boolean
+        default: true
       one_run_id:
         description: Reviewed successful 04J producer run ID
         required: true
@@ -49,6 +53,7 @@ jobs:
     env:
       OPENBLAS_NUM_THREADS: '1'
       OMP_NUM_THREADS: '1'
+      RESUME_QUALIFIED_ROOT: ${{ github.event_name != 'workflow_dispatch' || inputs.reuse_qualified_root }}
       ONE_RUN_ID: ${{ inputs.one_run_id || '49271867569' }}
       ONE_HEAD_SHA: ${{ inputs.one_head_sha || '0cf77f456a06a6ed263b366aa413a60b833485e6' }}
       ONE_MANIFEST: ${{ inputs.one_manifest_sha256 || '5516a0d0425f6fd8dbad08715520085ee0b654ba965b94f818e4daeaee682a3a' }}
@@ -110,27 +115,52 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: prior-evidence
       - uses: actions/download-artifact@v4
+        if: env.RESUME_QUALIFIED_ROOT != 'true'
         with:
           name: retained-native-0d-pressure-response
           run-id: 49270415565
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: zero-evidence
       - uses: actions/download-artifact@v4
+        if: env.RESUME_QUALIFIED_ROOT != 'true'
         with:
           name: retained-native-1d-pressure-response
           run-id: ${{ inputs.one_run_id || '49271867569' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: one-evidence
       - uses: actions/download-artifact@v4
+        if: env.RESUME_QUALIFIED_ROOT != 'true'
         with:
           name: retained-native-3d-pressure-response
           run-id: 49241448088
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: three-evidence
       - name: 04K independently reconstruct and assemble native response
+        if: env.RESUME_QUALIFIED_ROOT != 'true'
         run: |
           set -euo pipefail
           python scripts/active_retained_ring_jacobian.py prior-evidence zero-evidence one-evidence three-evidence ring-assembly --one-manifest "$ONE_MANIFEST" | tee ring-assembly.json
+      - name: Resume from exact qualified 04K and 04L evidence
+        if: env.RESUME_QUALIFIED_ROOT == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$ONE_RUN_ID" = '49271867569'
+          test "$ONE_HEAD_SHA" = '0cf77f456a06a6ed263b366aa413a60b833485e6'
+          test "$ONE_MANIFEST" = '5516a0d0425f6fd8dbad08715520085ee0b654ba965b94f818e4daeaee682a3a'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49275141711" > retained-root-producer.json
+          jq -e '.status=="completed" and .conclusion=="failure" and .head_sha=="23c66b54260f0bb365a6172496a18cc02aaf15ac" and .name=="MEDIMG retained ring Newton and native continuation"' retained-root-producer.json
+          curl --fail --silent --show-error --location -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16750905919/zip" -o retained-root.zip
+          echo '40840b99a21cd663f98818d040038ef97bf2e6bcd0cb8ce283c07c9711451071  retained-root.zip' | sha256sum -c -
+          unzip -q retained-root.zip -d retained-root
+          mv retained-root/ring-assembly retained-root/ring-assembly.json retained-root/ring-newton retained-root/ring-newton.json .
+          cp retained-root/native-build.sha256 retained-native-build.sha256
+          echo '99254ae4047953b0dff326bb8a8d283f7d206de4ab024bc7dadbd90edb29053a  ring-assembly/manifest.json' | sha256sum -c -
+          echo '7f10816b5c339f15990d406be0352489698d71e5ba56f882a1798289f9895103  ring-newton/manifest.json' | sha256sum -c -
+          test "$(jq -er .manifest_sha256 ring-assembly.json)" = '99254ae4047953b0dff326bb8a8d283f7d206de4ab024bc7dadbd90edb29053a'
+          test "$(jq -er .manifest_sha256 ring-newton.json)" = '7f10816b5c339f15990d406be0352489698d71e5ba56f882a1798289f9895103'
+          jq -e '.state=="CLOSED" and .source_unchanged==true and .native_checkpoint_committed==false and .assembly_manifest_sha256=="99254ae4047953b0dff326bb8a8d283f7d206de4ab024bc7dadbd90edb29053a"' ring-newton/report.json
       - uses: actions/upload-artifact@v4
         with:
           name: retained-native-ring-assembly
@@ -185,7 +215,7 @@ jobs:
           path: upstream-eonsim/.cloud/mamba/pkgs
           key: medimg-eonsim-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('upstream-eonsim/environments/petsc-3.23.7-linux-64.lock') }}
       - run: bash upstream-eonsim/scripts/cloud/restore.sh 3.23.7
-      - name: Build locked native ring drivers and qualify 04L through 04N
+      - name: Build locked native drivers and continue 04M through 04N
         shell: bash
         run: |
           set -euo pipefail
@@ -208,14 +238,20 @@ jobs:
             -DEON_CARDIO1D_SOURCE_DIR="$PWD/upstream-cardio1d" -DEON_COUPLING_EONSIM_SOURCE_DIR="$PWD/upstream-eonsim" \
             -DDEONSIM_VERIFY_LOCKED_RUNTIME=ON -DEONSIM_BLAS_LAPACK_PROVIDER=OPENBLAS \
             -DEONSIM_ENABLE_OPENMP=OFF -DEONSIM_ENABLE_ELEMENT_SIMD=OFF
-          cmake --build build-native-ring --target medimg-native-0d-pressure-response medimg-native-1d-pressure-response medimg-native-ring-candidate medimg-native-active-multiscale --parallel 2
-          sha256sum build-native-ring/medimg-native-* > native-build.sha256
-          export PETSC_OPTIONS="-fsi_matrix_free"
-          assembly="$(jq -er .manifest_sha256 ring-assembly.json)"
-          env -u LD_LIBRARY_PATH MEDIMG_NATIVE_LD_LIBRARY_PATH="$CONDA_PREFIX/lib" "$MEDIMG_PYTHON" scripts/active_native_ring_newton.py prior-evidence ring-assembly \
-            build-native-ring/medimg-native-0d-pressure-response build-native-ring/medimg-native-1d-pressure-response \
-            build-native-ring/medimg-native-ring-candidate ring-newton \
-            --assembly-manifest "$assembly" --mpiexec "$CONDA_PREFIX/bin/mpiexec" | tee ring-newton.json
+          if [[ "$RESUME_QUALIFIED_ROOT" == true ]]; then
+            cmake --build build-native-ring --target medimg-native-active-multiscale --parallel 2
+            sha256sum build-native-ring/medimg-native-active-multiscale > native-build.sha256
+            export PETSC_OPTIONS="-fsi_matrix_free"
+          else
+            cmake --build build-native-ring --target medimg-native-0d-pressure-response medimg-native-1d-pressure-response medimg-native-ring-candidate medimg-native-active-multiscale --parallel 2
+            sha256sum build-native-ring/medimg-native-* > native-build.sha256
+            export PETSC_OPTIONS="-fsi_matrix_free"
+            assembly="$(jq -er .manifest_sha256 ring-assembly.json)"
+            env -u LD_LIBRARY_PATH MEDIMG_NATIVE_LD_LIBRARY_PATH="$CONDA_PREFIX/lib" "$MEDIMG_PYTHON" scripts/active_native_ring_newton.py prior-evidence ring-assembly \
+              build-native-ring/medimg-native-0d-pressure-response build-native-ring/medimg-native-1d-pressure-response \
+              build-native-ring/medimg-native-ring-candidate ring-newton \
+              --assembly-manifest "$assembly" --mpiexec "$CONDA_PREFIX/bin/mpiexec" | tee ring-newton.json
+          fi
           newton="$(jq -er .manifest_sha256 ring-newton.json)"
           env -u LD_LIBRARY_PATH MEDIMG_NATIVE_LD_LIBRARY_PATH="$CONDA_PREFIX/lib" "$MEDIMG_PYTHON" scripts/active_ring_continuation.py prior-evidence ring-newton \
             build-native-ring/medimg-native-active-multiscale ring-continuation \
@@ -236,4 +272,6 @@ jobs:
             ring-continuation.json
             native-1d-overlay.diff
             native-build.sha256
+            retained-native-build.sha256
+            retained-root-producer.json
             one-reviewed-source.sha256
