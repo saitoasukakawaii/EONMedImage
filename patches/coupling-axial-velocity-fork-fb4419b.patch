@@ -1,0 +1,145 @@
+diff --git a/include/eoncardiocoupling/coupling.hpp b/include/eoncardiocoupling/coupling.hpp
+--- a/include/eoncardiocoupling/coupling.hpp
++++ b/include/eoncardiocoupling/coupling.hpp
+@@ -99,5 +99,7 @@
+     StepReport step_with_retry(double h, double min_h, const Options& options = {},
+                                std::size_t max_retries = 12);
+-    Coupler clone() const;
++    Coupler clone() const;
++    // Research-only branch at the current clock; original and other model states stay intact.
++    Coupler fork_with_replacement(std::size_t index,std::unique_ptr<Model> replacement) const;
+     // Step doubling controls interface pressure/volume error only, not all
+     // internal state. Accept the two-half-step trajectory transactionally.
+diff --git a/src/coupling.cpp b/src/coupling.cpp
+--- a/src/coupling.cpp
++++ b/src/coupling.cpp
+@@ -262,8 +262,14 @@
+ std::string Model::checkpoint() const {throw std::logic_error("Model has no persistent checkpoint implementation");}
+ void Model::restore_checkpoint(const std::string&){throw std::logic_error("Model has no persistent checkpoint implementation");}
+-Coupler Coupler::clone() const {
+-    std::vector<std::unique_ptr<Model>> m;for(const auto& model:models_)m.push_back(model->clone());
+-    Coupler c(std::move(m),junctions_,time_);c.pressure_=pressure_;return c;
+-}
++Coupler Coupler::clone() const {
++    std::vector<std::unique_ptr<Model>> m;for(const auto& model:models_)m.push_back(model->clone());
++    Coupler c(std::move(m),junctions_,time_);c.pressure_=pressure_;return c;
++}
++Coupler Coupler::fork_with_replacement(std::size_t index,std::unique_ptr<Model> replacement) const {
++    if(index>=models_.size()||!replacement||replacement->port_count()!=models_[index]->port_count())
++        throw std::invalid_argument("Invalid research fork replacement");
++    replacement->validate_checkpoint_time(time_);
++    Coupler out=clone();out.models_[index]=std::move(replacement);return out;
++}
+ StepReport Coupler::step_adaptive(double h,double min_h,const Options& o,const AdaptiveOptions& a){
+     if(!positive(h)||!positive(min_h)||min_h>h||!positive(a.pressure_abs_pa)||!positive(a.volume_abs_m3)||
+diff --git a/include/eoncardiocoupling/eonsim_fsi_adapter.hpp b/include/eoncardiocoupling/eonsim_fsi_adapter.hpp
+--- a/include/eoncardiocoupling/eonsim_fsi_adapter.hpp
++++ b/include/eoncardiocoupling/eonsim_fsi_adapter.hpp
+@@ -23,5 +23,7 @@
+     const std::vector<int>& port_tags() const noexcept;
+     bool supports_parallel_trials() const noexcept override {return false;}
+-    std::unique_ptr<Model> clone() const override;
++    std::unique_ptr<Model> clone() const override;
++    // Synthetic, single-rank, matching BE velocity-only impulse; independent immutable generation.
++    std::unique_ptr<Model> fork_axial_velocity(double omega_rad_s) const;
+     Vector advance(double t,double h,const Vector& pressure_pa) override;
+     // A same-workspace checkpoint references a concrete immutable native
+diff --git a/src/eonsim_fsi_adapter.cpp b/src/eonsim_fsi_adapter.cpp
+--- a/src/eonsim_fsi_adapter.cpp
++++ b/src/eonsim_fsi_adapter.cpp
+@@ -1,4 +1,6 @@
+ #include <eoncardiocoupling/eonsim_fsi_adapter.hpp>
+-#include <eonsim/time_step.hpp>
++#include <eonsim/time_step.hpp>
++#include <eonsim/reduced_layout.hpp>
++#include <eonsim/checkpoint.hpp>
+ #include <algorithm>
+ #include <cmath>
+@@ -147,7 +149,84 @@
+ std::size_t EonSimFsiAdapter::port_count() const noexcept{return ctx_->tags.size();}
+ const std::vector<int>& EonSimFsiAdapter::port_tags()const noexcept{return ctx_->tags;}
+-std::unique_ptr<Model> EonSimFsiAdapter::clone() const{
+-    return std::make_unique<EonSimFsiAdapter>(*this);
+-}
++std::unique_ptr<Model> EonSimFsiAdapter::clone() const{
++    return std::make_unique<EonSimFsiAdapter>(*this);
++}
++std::unique_ptr<Model> EonSimFsiAdapter::fork_axial_velocity(double omega) const {
++    auto& c=*ctx_;
++    const auto& mesh=*c.mesh;const auto& f=c.cfg.fsi;
++    // This is deliberately NOT a generic checkpoint editor. Keep the
++    // scope of the initial qualification to the exact matching BE case.
++    const auto only_normal=[](const auto& entries) {
++        return std::all_of(entries.begin(),entries.end(),[](const auto& bc) {
++            return bc.components==std::vector<int>{0};
++        });
++    };
++    require_all(c.comm,c.ranks==1&&step_>0&&!checkpoint_.empty()&&
++        std::isfinite(omega)&&std::abs(omega)<=.01&&!mesh.reference_projection&&
++        f.elastic&&!f.domains.solid_mesh.empty()&&!f.external_window&&!f.inlet&&!f.inlet_flow&&
++        f.domains.rcr_outlets.empty()&&f.domains.fluid_constraints.empty()&&
++        !f.domains.mesh_interface_overrides_constraints&&
++        only_normal(f.domains.mesh_constraints)&&only_normal(f.domains.solid_constraints)&&
++        c.cfg.time_integration.scheme==eonsim::TimeScheme::backward_euler&&
++        c.tags==std::vector<int>{1,2}&&f.external_normal_axes.size()==2&&
++        f.external_normal_axes.at(1)==0&&f.external_normal_axes.at(2)==0,
++        "Axial impulse requires reviewed single-rank matching full-cap BE");
++    agree(c.comm,{omega,double(step_),time_});
++    // Recreate the same physical trial aliases, without building a matrix.
++    auto reduced=eonsim::make_dual_fsi_layout(c.comm,mesh,f.domains,false,false,
++                                            f.mesh_elasticity_poisson.has_value());
++    using Layout=eonsim::Tet4Elastic;
++    const auto sig=eonsim::fsi_external_checkpoint_signature(mesh,c.cfg,c.tags);
++    auto state=eonsim::read_checkpoint(checkpoint_,mesh,sig,
++        {{"reduced",reduced.algebra.local_to_global.size()},
++         {"physical",mesh.nodes.size()*Layout::components},
++         {"solid_displacement",mesh.nodes.size()*3},{"rigid",2}});
++    if(state.step!=step_||state.time!=time_)throw std::runtime_error("Impulse source clock differs");
++    auto& q=state.fields.at("reduced");auto& a=state.fields.at("physical");
++    const auto& d=state.fields.at("solid_displacement");
++    Vector delta(q.size(),0.);std::vector<unsigned char> assigned(q.size(),0);
++    std::vector<std::pair<std::size_t,std::size_t>> slots;
++    for(std::size_t n=0;n<mesh.nodes.size();++n) {
++        const auto& tags=mesh.node_cell_tags.at(n);
++        const bool fluid=std::find(tags.begin(),tags.end(),f.domains.fluid_region)!=tags.end(),
++                   solid=std::find(tags.begin(),tags.end(),f.domains.solid_region)!=tags.end();
++        if(!fluid&&!solid)throw std::runtime_error("Unknown impulse node region");
++        if(fluid&&solid)for(int k=0;k<3;++k) {
++            if(a[Layout::dof(n,k)]!=a[Layout::dof(n,Layout::structure_offset+k)]||
++                std::abs(a[Layout::dof(n,Layout::mesh_offset+k)]-d[3*n+k])>1e-12)
++                throw std::runtime_error("Impulse source has inconsistent matching trace");
++        }
++        // Current spatial rigid rotation is a linear, divergence-free P1
++        // increment in the fluid; its normal cap component is exactly zero.
++        const double y=mesh.nodes[n].position[1]+(fluid?a[Layout::dof(n,Layout::mesh_offset+1)]:d[3*n+1]);
++        const double z=mesh.nodes[n].position[2]+(fluid?a[Layout::dof(n,Layout::mesh_offset+2)]:d[3*n+2]);
++        const double change[3]{0.,-omega*z,omega*y};
++        for(int side=0;side<2;++side)if(side?solid:fluid)for(int k=0;k<3;++k) {
++            const auto slot=static_cast<std::size_t>(Layout::dof(n,(side?Layout::structure_offset:0)+k));
++            const auto local=reduced.local.at(slot);
++            if(local<0) {
++                if(change[k]!=0.||a[slot]!=0.)throw std::runtime_error("Impulse violates a prescribed velocity");
++                continue;
++            }
++            const auto i=static_cast<std::size_t>(local);
++            if(i>=q.size()||q[i]!=a[slot]||!std::isfinite(change[k])||
++                (assigned[i]&&delta[i]!=change[k]))throw std::runtime_error("Impulse alias/state mismatch");
++            delta[i]=change[k];assigned[i]=1;slots.emplace_back(slot,i);
++        }
++    }
++    if(omega!=0.&&std::none_of(delta.begin(),delta.end(),[](double x){return x!=0.;}))
++        throw std::runtime_error("Empty axial impulse");
++    for(std::size_t i=0;i<q.size();++i)if(assigned[i])q[i]+=delta[i];
++    for(const auto& [slot,i]:slots)a[slot]=q[i];
++    // Geometry, pressure, the BE clock and all previous port exchanges
++    // are unchanged. Publish to a new root using the native writer.
++    const auto candidate=c.candidate();
++    eonsim::write_checkpoint(c.comm,candidate/"checkpoint",mesh,sig,state);
++    auto generation=c.published(candidate);
++    eonsim::validate_fsi_external_checkpoint(c.comm,mesh,c.cfg,c.tags,generation,step_,time_);
++    auto out=std::make_unique<EonSimFsiAdapter>(*this);
++    out->checkpoint_=std::move(generation);
++    return out;
++}
+ Vector EonSimFsiAdapter::advance(double t,double h,const Vector& p){
+     auto& c=*ctx_;
