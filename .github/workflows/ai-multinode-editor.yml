@@ -1,0 +1,26 @@
+name: AI multinode and review editor
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/multinode_job.py'
+      - 'eonmedimage/ai_pipeline/review_editor.py'
+      - 'eonmedimage/ai_editor_panel.py'
+      - 'eonmedimage/workbench_app.py'
+      - 'tests/test_ai_multinode_editor.py'
+      - '.github/workflows/ai-multinode-editor.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  multinode-editor-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test,gui]'
+      - run: python -m pytest -q tests/test_ai_multinode_editor.py tests/test_medimg_43_44.py
+        env:
+          EONMEDIMAGE_GUI: '1'

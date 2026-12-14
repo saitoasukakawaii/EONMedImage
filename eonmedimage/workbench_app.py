@@ -6,7 +6,11 @@ st.set_page_config(page_title='EONMedImage research workbench',layout='wide')
 st.title('EONMedImage | Research workbench')
 st.caption('Local paths only. No automatic upload. Review anatomy, calibration, mesh and physical inputs before execution.')
 st.warning('Research software, not a clinical diagnostic or treatment-planning device. Keep medical files in controlled storage.')
-action=st.selectbox('Workflow',list(ACTIONS))
+action=st.selectbox('Workflow',[*ACTIONS,'AI orthogonal slice editor'])
+if action=='AI orthogonal slice editor':
+    from eonmedimage.ai_editor_panel import render
+    render(st)
+    st.stop()
 st.write('Select reviewed local inputs and a new output location. See MEDIMG-35–44 documentation for each specification.')
 with st.form('workflow'):
     paths=[st.text_input(label,key=action+str(i)) for i,label in enumerate(ACTIONS[action][1])]
