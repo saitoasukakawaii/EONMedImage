@@ -1,0 +1,51 @@
+name: MEDIMG native kinematic state chart
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/state_chart.py'
+      - 'scripts/active_state_chart_audit.py'
+      - 'tests/test_medimg_state_chart.py'
+      - '.github/workflows/medimg-native-state-chart.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retained-state-chart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py
+      - run: python -m pytest -q tests/test_medimg_state_chart.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-first-window-axial-evidence
+          run-id: 49188002397
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: prior
+      - name: Construct and independently replay chart from retained native bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/active_state_chart_audit.py prepare prior state-chart | tee chart-preparation.json
+          sha="$(sha256sum state-chart/manifest.json | cut -d' ' -f1)"
+          python scripts/active_state_chart_audit.py verify prior state-chart --expected-sha256 "$sha" | tee chart-replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-kinematic-state-chart
+          path: |
+            prior/
+            state-chart/
+            chart-preparation.json
+            chart-replay.json
