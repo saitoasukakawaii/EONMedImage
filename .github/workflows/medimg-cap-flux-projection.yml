@@ -1,0 +1,49 @@
+name: MEDIMG retained integrated cap flux projection
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/cap_flux_projection.py'
+      - 'scripts/active_cap_flux_projection_audit.py'
+      - 'tests/test_medimg_cap_flux_projection.py'
+      - '.github/workflows/medimg-cap-flux-projection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cap-flux-projection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py
+      - run: python -m pytest -q tests/test_medimg_cap_flux_projection.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-ale-kinematic-projection
+          run-id: 49203992861
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained
+      - name: Audit new cap-integral recovery on retained geometry
+        run: |
+          set -euo pipefail
+          python scripts/active_cap_flux_projection_audit.py retained cap-flux-projection | tee cap-flux-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-cap-flux-projection
+          path: |
+            cap-flux-projection/
+            cap-flux-receipt.json
