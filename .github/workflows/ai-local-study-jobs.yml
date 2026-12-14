@@ -1,0 +1,22 @@
+name: AI local study orchestration and freeze
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/local_study_jobs.py'
+      - 'eonmedimage/ai_pipeline/research_freeze.py'
+      - 'tests/test_ai_local_study_jobs.py'
+      - '.github/workflows/ai-local-study-jobs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-study-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_local_study_jobs.py

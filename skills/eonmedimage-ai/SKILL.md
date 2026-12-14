@@ -166,3 +166,8 @@ CUDA FSDP2 qualification or migrate real training checkpoints.
 See docs/AI_LOCAL_INFERENCE.md. Require pinned weights, explicit
 operator settings and local evidence paths; do not equate a cached
 engine or reference-free prediction with clinical qualification.
+
+## Local task orchestration and freeze
+See docs/AI_LOCAL_STUDY_JOBS.md. Never submit jobs, fabricate
+reviewed inputs, repeat completed computations or publish a
+research release autonomously. Keep local evidence and identities private.
