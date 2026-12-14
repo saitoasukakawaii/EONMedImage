@@ -10,6 +10,7 @@ ACTIONS={
  'Tear contact candidates':('tear-candidates',('True lumen mask','False lumen mask','New candidate JSON')),
  'Multiplanar reformat (MPR)':('mpr',('Reviewed MPR specification JSON','New MPR NPZ')),
  'Curved planar reformat (CPR)':('cpr',('Reviewed CPR specification JSON','New CPR NPZ')),
+ 'Longitudinal dissection profile':('longitudinal-profile',('Reviewed longitudinal specification JSON','New longitudinal profile JSON')),
  'Dissection section profile':('section-profile',('Reviewed section profile specification JSON','New section profile JSON')),
  'Normal wall thickness':('wall-normal',('Inner mask','Outer envelope mask','New thickness NPZ')),
  'Calibrated MR DICOM':('velocity-dicom',('Reviewed DICOM specification JSON','New calibrated flow NPZ')),
