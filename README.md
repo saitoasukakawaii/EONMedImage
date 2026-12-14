@@ -91,3 +91,7 @@ See [MEDIMG-27–34](docs/MEDIMG_27_34.md): collision-gated common material PLC,
 ## MEDIMG-35–44: local reviewed multiscale workbench
 
 See [MEDIMG-35–44](docs/MEDIMG_35_44.md). Includes full cohort evidence, seed-based anatomy proposals, candidate contact patches, image-constrained wall rays, explicitly calibrated MR DICOM, conservative nodal patch export and SI centerline network with native 0D resistance case generation. Install the optional GUI with `pip install '.[medical,gui]'` and run `eonmedimage gui` locally. The native 1D importer and patient-specific clinical FSI remain unqualified.
+
+## MEDIMG-IMAGING-01: dissection morphometry
+
+Measure explicit true/false lumen and optional flap/thrombus masks on reviewed centerline-normal sections, with physical LPS/mm areas, equivalent diameters and invalid-section flags. Run `eonmedimage section-profile local-spec.json new-profile.json` or select the local workbench workflow. See [section-profile documentation](docs/MEDIMG_IMAGING_01_SECTION_PROFILE.md). Research measurements only; no clinical or solver qualification.
