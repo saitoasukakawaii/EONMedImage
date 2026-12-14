@@ -29,8 +29,23 @@ def test_streamlit_workbench_runtime():
     import eonmedimage.workbench as workbench
     a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py'))).run()
     assert not a.exception and len(a.selectbox)==1
-    assert set(a.selectbox[0].options)==set(ACTIONS)|{'AI orthogonal slice editor'}
+    assert set(a.selectbox[0].options)==set(ACTIONS)|{'AI orthogonal slice editor', 'CPR preview'}
     a.selectbox[0].set_value('Prepare 3D FSI').run()
     assert len(a.text_input)==3 and not a.exception
     a.button[0].click().run()
     assert a.error and 'review' in a.error[0].value.lower()
+
+
+@pytest.mark.skipif(os.environ.get('EONMEDIMAGE_GUI')!='1',reason='requires Streamlit runtime')
+def test_streamlit_cpr_review_gate(tmp_path):
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    import eonmedimage.workbench as workbench
+    a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py'))).run()
+    a.selectbox[0].set_value('CPR preview').run()
+    assert not a.exception and len(a.text_input)==1 and len(a.checkbox)==1
+    assert a.text_input[0].label=='Local CPR NPZ path'
+    a.text_input[0].set_value(str(tmp_path/'missing.npz')).run()
+    assert not a.exception and not a.error
+    a.checkbox[0].set_value(True).run()
+    assert not a.exception and a.error and 'Invalid CPR archive' in a.error[0].value

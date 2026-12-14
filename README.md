@@ -95,3 +95,7 @@ See [MEDIMG-35–44](docs/MEDIMG_35_44.md). Includes full cohort evidence, seed-
 ## MEDIMG-IMAGING-01: dissection morphometry
 
 Measure explicit true/false lumen and optional flap/thrombus masks on reviewed centerline-normal sections, with physical LPS/mm areas, equivalent diameters and invalid-section flags. Run `eonmedimage section-profile local-spec.json new-profile.json` or select the local workbench workflow. See [section-profile documentation](docs/MEDIMG_IMAGING_01_SECTION_PROFILE.md). Research measurements only; no clinical or solver qualification.
+
+## MEDIMG-IMAGING-02: centerline curved planar reformat
+
+Generate multi-angle intensity and reviewed integer-label CPR with explicit non-affine LPS mapping and validity. Use `eonmedimage cpr cpr-spec.json new-cpr.npz`, or generate and inspect locally with the CPR workbench workflows. See [CPR documentation](docs/MEDIMG_IMAGING_02_CPR.md). Research visualization only; no clinical qualification.
