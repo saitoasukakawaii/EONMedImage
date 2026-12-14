@@ -128,3 +128,9 @@ accuracy or measured speedup.
 See docs/AI_JOINT_DETAIL.md for explicit ready candidate-derived ROIs
 and exhaustive untruncated tear supervision. Do not interpret
 unassigned instance voxels or proposal conflicts as reviewed anatomy.
+
+## Paired cohort propagation audit
+See docs/AI_PROPAGATION_COHORT.md for existing frozen test predictions
+and native histories. Preserve every case and report missingness;
+descriptive associations do not prove causal uncertainty or clinical
+accuracy. Never publish a release from this audit alone.

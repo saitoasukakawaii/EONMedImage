@@ -40,6 +40,15 @@ def _model(entry):
     if run.is_symlink() or digest(receipt) != entry["receipt_sha256"]:
         raise ValueError("training receipt identity differs")
     r = _read(receipt)
+    if r.get("schema") == "eonmedimage.ai.partial-hpc.v1.final":
+        from .partial_hpc import verify_final
+        if (run.name != "final" or run.parent.is_symlink()
+                or r["input_sha256"]["dataset"] != digest(entry["development_manifest"])
+                or verify_final(run.parent,r["contract_sha256"]) != r
+                or digest(receipt) != entry["receipt_sha256"]):
+            raise ValueError("HPC final export does not match its frozen epoch chain")
+        return r, ModelSpec("partial-dissection", entry["name"], "hpc1", r["assets"]["model.pt"],
+                            "CT_BODY", IDS, ())
     if r.get("schema") == "eonmedimage.ai.partial-training.v2":
         from .partial_resume import verify_final
         if (run.name != "final" or run.parent.is_symlink()
