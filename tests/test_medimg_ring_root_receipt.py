@@ -12,7 +12,7 @@ import verify_ring_root_receipt as gate
 A = dict(source_outer_sha256=gate.OUTER, source_generation_sha256=gate.GEN,
          start_s=gate.H, duration_s=gate.H)
 P0 = np.array([.1,.2,.3])
-P1 = np.array([.11,.21,.31])
+P1 = P0 + np.array([-.01, 0., .01])
 
 
 def write(path, value):
@@ -61,8 +61,14 @@ def records(p, root=None, rejected=False):
 def fixture(tmp):
     a, r = tmp/"assembly", tmp/"root"
     base = records(P0)
+    screened = {d: {**r, "screen": {"screen_passed": True,
+                "qualified_mean_flow_jacobian": [[1e-6, 0.], [0., 1e-6]],
+                "base_mean_inward_flow_m3_s": r["mean_inward_flow_m3_s"]}} for d,r in base.items()}
     write(a/"report.json", dict(schema=gate.ASSEMBLY,version=1,source_unchanged=True,
-          native_runs_performed=0,assembly={**A,"held_pressure_pa":P0.tolist()},baseline=base))
+          native_runs_performed=0,assembly={**A,"held_pressure_pa":P0.tolist(),
+          "mean_flow_jacobian_m3_s_pa": (np.eye(3)*2e-6).tolist(),
+          "mean_flow_residual_m3_s": gate.evaluate(base,P0)["residual_m3_s"]},
+          baseline=base, records=screened))
     ash = manifest(a,schema=gate.ASSEMBLY,version=1)
     cand = records(P1,r/"candidate-0001")
     root = gate.evaluate(cand,P1)
@@ -78,6 +84,8 @@ def fixture(tmp):
 def test_new_root_receipt(tmp_path):
     out = gate.review(*fixture(tmp_path))
     assert out["receipt_closure_confirmed"] is True
+    assert out["fixed_jacobian_trajectory_confirmed"] is True
+    assert out["accepted_iterations"] == 1
     assert out["native_runs_performed"] == 0
     assert out["raw_state_reconstruction_performed"] is False
     assert out["native_restart_qualified"] is False
@@ -114,3 +122,53 @@ def test_negative_trial_has_no_candidate_flux(tmp_path):
     r["3D"]["mean_inward_flow_m3_s"]=[0,0]
     with pytest.raises(ValueError,match="leaked"):
         gate.evaluate(r,P1,p)
+
+
+def replay_fixture():
+    j = np.diag([1e-6, 2e-6, 3e-6])
+    p = np.array([.1,.2,.3])
+    r = np.array([2e-8,-4e-8,6e-8])
+    step = np.linalg.solve(j,-r)
+    half = p + .5*step
+    root = half + np.linalg.solve(j,-r*.5)
+    history = [dict(iteration=0,alpha=0.,pressure_pa=p.tolist(),accepted=True,closed=False,residual_m3_s=r.tolist()),
+               dict(iteration=1,alpha=1.,pressure_pa=(p+step).tolist(),accepted=False),
+               dict(iteration=1,alpha=.5,pressure_pa=half.tolist(),accepted=True,closed=False,residual_m3_s=(r*.5).tolist()),
+               dict(iteration=2,alpha=1.,pressure_pa=root.tolist(),accepted=True,closed=True,residual_m3_s=[0.,0.,0.])]
+    # The final full step equals the previous rejected command within roundoff
+    # or exactly; use a new residual that makes the trial genuinely distinct.
+    history[2]["residual_m3_s"] = (r*.4).tolist()
+    history[3]["pressure_pa"] = (half + np.linalg.solve(j,-r*.4)).tolist()
+    return j,p,history
+
+
+def test_trajectory_rejection_and_next_iteration():
+    j,p,history = replay_fixture()
+    out = gate.replay_trajectory(j,p,history)
+    assert out["accepted_iterations"] == 2
+    assert out["rejected_or_nonimproving_trials"] == 1
+
+
+@pytest.mark.parametrize("fault", ["direction", "skip", "iteration", "nonimproving", "after_closure", "singular"])
+def test_trajectory_rejects_invalid_history(fault):
+    j,p,history = replay_fixture()
+    if fault == "direction": history[-1]["pressure_pa"][0] += .001
+    if fault == "skip": history.pop(1)
+    if fault == "iteration": history[-1]["iteration"] = 3
+    if fault == "nonimproving": history[2]["residual_m3_s"] = history[0]["residual_m3_s"]
+    if fault == "after_closure": history.append(history[-1].copy())
+    if fault == "singular": j[2,2] = 0.
+    with pytest.raises(ValueError):
+        gate.replay_trajectory(j,p,history)
+
+
+def test_matrix_scatter_tamper(tmp_path):
+    a,r,_,rsh = fixture(tmp_path)
+    x = gate.read(a/"report.json")
+    x["assembly"]["mean_flow_jacobian_m3_s_pa"][0][1] = 1e-7
+    write(a/"report.json",x)
+    ash = manifest(a,schema=gate.ASSEMBLY,version=1)
+    y = gate.read(r/"report.json"); y["assembly_manifest_sha256"] = ash
+    write(r/"report.json",y)
+    with pytest.raises(ValueError,match="receipt vector"):
+        gate.review(a,r,ash,manifest(r,schema=gate.ROOT,version=1))
