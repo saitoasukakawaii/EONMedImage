@@ -134,3 +134,9 @@ See docs/AI_PROPAGATION_COHORT.md for existing frozen test predictions
 and native histories. Preserve every case and report missingness;
 descriptive associations do not prove causal uncertainty or clinical
 accuracy. Never publish a release from this audit alone.
+
+## Measured runtime benchmarks
+See docs/AI_RUNTIME_BENCHMARK.md. Separate strong and weak scaling,
+warmup and timed phases, and synthetic runtime evidence from actual
+medical training. Do not estimate GPU speedups or submit jobs without
+explicit approved resources.
