@@ -137,7 +137,7 @@ def nullspace(A,n,rtol=1e-11):
     scale=np.linalg.norm(A,axis=1)
     B=A[scale>0]/scale[scale>0,None]
     if len(B):
-        _,s,Vh=np.linalg.svd(B,full_matrices=True)
+        _,s,Vh=np.linalg.svd(B,full_matrices=B.shape[0]<n)
         threshold=rtol*s[0]
         if np.any((s>=threshold/10)&(s<=10*threshold)):
             raise ValueError("ambiguous numerical constraint rank")
