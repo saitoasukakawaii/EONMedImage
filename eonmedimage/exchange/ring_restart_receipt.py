@@ -48,3 +48,35 @@ def fsi_descriptor(text):
     return rel,{"step":step,"time":t,"dt":dt,"horizon":horizon,"signature":signature,"ports":ports}
 
 
+
+
+def zero_seed_inventory(source, endpoint, receipt):
+    """Reconstruct 0D source/end inventories from decoded checkpoints.
+
+    The native 0D pressure-window receipt reports integrated fluxes, not
+    total volumes. Do not fabricate a missing volume_before_m3 field.
+    """
+    before = array(source["volume_m3"], (5,), "source storage")
+    after = array(endpoint["volume_m3"], (5,), "endpoint storage")
+    require(all(v == 0 for v in before[:2]) and all(v > 0 for v in before[2:])
+            and all(v == 0 for v in after[:2]) and all(v > 0 for v in after[2:]),
+            "invalid 0D seed storage")
+    require(receipt["state"] == "ACCEPTED"
+            and receipt["source_unchanged"] is True
+            and receipt["rollback_exact"] is True
+            and receipt["trace_endpoint_exact"] is True
+            and receipt["start_s"] == source["time_s"]
+            and receipt["end_s"] == endpoint["time_s"]
+            and receipt["start_s"] + receipt["duration_s"] == receipt["end_s"]
+            and receipt["duration_s"] > 0,
+            "invalid 0D seed receipt")
+    inward = array(receipt["native_inward_m3"], (2,), "native integrated flux")
+    trace = array(receipt["trace_inward_m3"], (2,), "trace integrated flux")
+    require(all(abs(a-b) <= 1e-18 + 1e-9*max(abs(a), abs(b))
+                for a,b in zip(inward, trace)), "0D seed native/trace flux mismatch")
+    v0, v1 = math.fsum(before), math.fsum(after)
+    # Match the independent BE storage and native/integrated flux budgets.
+    budget = 1e-16 + 1e-10*v0 + math.fsum(1e-18 + 1e-9*abs(q) for q in inward)
+    require(abs(math.fsum([*after, *(-before), *(-inward)])) <= budget,
+            "0D seed integrated inventory mismatch")
+    return v0, v1

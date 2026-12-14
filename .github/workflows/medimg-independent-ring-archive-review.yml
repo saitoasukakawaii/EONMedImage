@@ -1,0 +1,54 @@
+name: MEDIMG independent retained ring archive review
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify_retained_ring_archives.py'
+      - 'tests/test_medimg_independent_ring_archive_review.py'
+      - '.github/workflows/medimg-independent-ring-archive-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.3.5 h5py==3.15.1 pytest==9.0.2
+      - run: python -m pytest -q tests/test_medimg_independent_ring_archive_review.py
+      - name: Recover exact original ZIP archives without native reruns
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir archive-evidence
+          download() {
+            curl --fail --silent --show-error --location --retry 2 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" \
+              -o "archive-evidence/$2"
+          }
+          download 16706908064 prior.zip
+          download 16742057492 zero.zip
+          download 16743237707 one.zip
+          download 16732502745 three.zip
+      - name: Independent raw state and numerical flux review
+        run: |
+          set -euo pipefail
+          python scripts/verify_retained_ring_archives.py \
+            archive-evidence/prior.zip archive-evidence/zero.zip \
+            archive-evidence/one.zip archive-evidence/three.zip | tee independent-ring-review.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-retained-ring-archive-review
+          path: independent-ring-review.json

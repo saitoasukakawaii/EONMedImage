@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from eonmedimage.exchange.low_dimensional_state import outer_payload
-from eonmedimage.exchange.ring_restart_receipt import outer,fsi_descriptor
+from eonmedimage.exchange.ring_restart_receipt import outer,fsi_descriptor,zero_seed_inventory
 
 
 def test_outer_preserves_native_payload_bytes():
@@ -41,3 +41,31 @@ def test_fsi_wrong_exchange_or_topology_rejected():
 @pytest.mark.parametrize("pressure",[[0,1],[0,1,np.nan]])
 def test_outer_requires_finite_complete_pressure(pressure):
     with pytest.raises(ValueError):outer(.0125,pressure,["a","b","c"])
+
+
+def zero_seed_inputs():
+    source={"time_s":.00625,"volume_m3":[0,0,2e-5,3e-5,4e-5]}
+    endpoint={"time_s":.0125,"volume_m3":[0,0,2.1e-5,3e-5,4e-5]}
+    receipt={"state":"ACCEPTED","source_unchanged":True,"rollback_exact":True,
+             "trace_endpoint_exact":True,"start_s":.00625,"duration_s":.00625,
+             "end_s":.0125,"native_inward_m3":[2e-6,-1e-6],
+             "trace_inward_m3":[2e-6,-1e-6]}
+    return source,endpoint,receipt
+
+
+def test_zero_seed_inventory_uses_native_checkpoints_without_volume_receipt():
+    source,endpoint,receipt=zero_seed_inputs()
+    assert "volume_before_m3" not in receipt
+    assert zero_seed_inventory(source,endpoint,receipt)==pytest.approx((9e-5,9.1e-5))
+
+
+@pytest.mark.parametrize("failure",["inventory","trace","clock","rollback","invalid_storage"])
+def test_zero_seed_inventory_rejects_inconsistent_evidence(failure):
+    source,endpoint,receipt=zero_seed_inputs()
+    if failure=="inventory":endpoint["volume_m3"][2]+=1e-6
+    elif failure=="trace":receipt["trace_inward_m3"][0]+=1e-6
+    elif failure=="clock":receipt["end_s"]+=.001
+    elif failure=="rollback":receipt["rollback_exact"]=False
+    else:source["volume_m3"][0]=1e-6
+    with pytest.raises(ValueError):
+        zero_seed_inventory(source,endpoint,receipt)

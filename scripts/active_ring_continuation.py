@@ -26,7 +26,7 @@ from active_native_ring_newton import launch
 from native_1d_fork.audit import split_adapter,wrap_adapter
 from eonmedimage.exchange.bundle import digest,dump_json
 from eonmedimage.exchange.low_dimensional_state import outer_payload,zero_state,one_state
-from eonmedimage.exchange.ring_restart_receipt import outer,fsi_descriptor
+from eonmedimage.exchange.ring_restart_receipt import outer,fsi_descriptor,zero_seed_inventory
 from eonmedimage.exchange.finite_window_pressure_jacobian import PORT_MAP,require
 from eonmedimage.exchange.window_ring_newton import evaluate_ring,source_key
 
@@ -94,8 +94,20 @@ def load_seed(prior,newton,expected):
                 "candidate descriptor exchange differs from native receipt")
     initial,previous=inventory_bounds(prior/"active-window")
     zreceipt=_json(root/"0D/trial/receipt.json")
-    begin=[zreceipt["volume_before_m3"],one_receipt["volume_before_m3"],descriptor["ports"][0]["before"]]
-    final=[math.fsum(zi["volume_m3"]),oi["volume_m3"],descriptor["ports"][0]["after"]]
+    require((root/"0D/source.txt").read_text(encoding="utf-8")==old[0],
+            "0D candidate source checkpoint mismatch")
+    _,one_source=split_adapter(old[1])
+    require((root/"1D/source.txt").read_text(encoding="utf-8")==one_source,
+            "1D candidate source checkpoint mismatch")
+    z0,z1=zero_seed_inventory(zero_state(old[0],fixture,t0,held),zi,zreceipt)
+    o0=one_state(old[1],cfg,t0)["volume_m3"]
+    for actual,reported in ((o0,one_receipt["volume_before_m3"]),
+                            (oi["volume_m3"],one_receipt["volume_after_m3"])):
+        require(math.isfinite(reported) and
+                abs(actual-reported)<=1e-18+1e-10*max(abs(actual),abs(reported)),
+                "1D seed native inventory mismatch")
+    begin=[z0,o0,descriptor["ports"][0]["before"]]
+    final=[z1,oi["volume_m3"],descriptor["ports"][0]["after"]]
     require(max(abs(a-b) for a,b in zip(previous,begin))<=1e-11,
             "04L source inventory discontinuity")
     require(abs(math.fsum(final)-math.fsum(initial))<=fixture["max_global_inventory_drift_m3"],
