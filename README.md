@@ -115,3 +115,7 @@ Subdivide reviewed centerlines with bounded physical spacing, summarize eligible
 ## MEDIMG-IMAGING-06: local segmentation editor
 
 Open Local segmentation editor in the workbench for bounded guarded LPS brushes, linked MPR preview, sparse undo/redo, and independently replayable unreviewed proposals. See [label editor documentation](docs/MEDIMG_IMAGING_06_EDITOR.md). The AI evidence-review workflow remains separate. Research use only.
+
+## MEDIMG-IMAGING-07: paired-phase CTA remodeling
+
+Compare reviewed baseline and follow-up native label sections after independently gated rigid LPS alignment, with explicit landmark error and bidirectional common-support checks. Run `eonmedimage phase-remodeling local-spec.json new-report.json` or select Paired-phase CTA remodeling in the workbench. See [paired-phase remodeling documentation](docs/MEDIMG_IMAGING_07_REMODELING.md). Research-only geometric comparison, not clinical qualification.

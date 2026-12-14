@@ -11,6 +11,7 @@ ACTIONS={
  'Verify segmentation edit proposal':('label-edit-verify',('Original label volume','Unreviewed proposal NPZ')),
  'Multiplanar reformat (MPR)':('mpr',('Reviewed MPR specification JSON','New MPR NPZ')),
  'Curved planar reformat (CPR)':('cpr',('Reviewed CPR specification JSON','New CPR NPZ')),
+ 'Paired-phase CTA remodeling':('phase-remodeling',('Reviewed paired-phase specification JSON','New remodeling JSON')),
  'Longitudinal dissection profile':('longitudinal-profile',('Reviewed longitudinal specification JSON','New longitudinal profile JSON')),
  'Dissection section profile':('section-profile',('Reviewed section profile specification JSON','New section profile JSON')),
  'Normal wall thickness':('wall-normal',('Inner mask','Outer envelope mask','New thickness NPZ')),
