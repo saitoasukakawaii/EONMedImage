@@ -1,0 +1,25 @@
+name: AI shard replay
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/shard_replay.py'
+      - 'tests/test_ai_shard_replay.py'
+      - '.github/workflows/ai-shard-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dcp-cpu-control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_shard_replay.py
