@@ -1,0 +1,21 @@
+name: MEDIMG frozen ring pressure closure
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/frozen_ring_pressure.py'
+      - 'tests/test_medimg_frozen_ring_pressure.py'
+      - '.github/workflows/medimg-frozen-ring-pressure.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manufactured-pressure-closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_medimg_frozen_ring_pressure.py
