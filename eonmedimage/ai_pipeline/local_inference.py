@@ -160,8 +160,26 @@ def check(request,output,sha):
         if digest(d["model"]["plan"])!=d["model"]["sha256"] or _read(root/"configuration.json")!=_read(d["model"]["plan"]):
             raise ValueError("native prompt plan differs")
         fn.check(root)
-    elif _read(root/"configuration.json")!={"request_sha256":request_sha,"request":d}:
-        raise ValueError("inference request differs")
+    else:
+        if _read(root/"configuration.json")!={"request_sha256":request_sha,"request":d}:
+            raise ValueError("inference request differs")
+        if d["backend"]=="torch-slab":
+            from .dissection_ensemble import _model
+            _,expected=_model(d["model"])
+        else:
+            from . import onnx_parity as op
+            m=d["model"]
+            policy,_,model,_=op._prepare(m["spec"])
+            receipt=op.verify(m["spec"],m["parity"],m["receipt_sha256"])
+            if not receipt["parity"]["passed"]:
+                raise ValueError("ONNX numerical parity has not passed")
+            wanted="cpu" if policy["provider"]=="cpu" else "cuda:"+str(policy["device_id"])
+            if d["device"]!=wanted or image.shape!=tuple(policy["patch_size"]):
+                raise ValueError("ORT request device or grid differs")
+            expected=ModelSpec("ort-static",model.model_id,model.revision,
+                               receipt["assets"]["model.onnx"],"CT_BODY",model.labels,())
+        if run_doc["model"]!=expected.to_dict():
+            raise ValueError("recorded model identity differs from frozen request")
     return {"state":"UNREVIEWED_CANDIDATE","evidence_sha256":sha,
             "prediction_sha256":report["prediction_sha256"],"structural_gate_passed":report["passed"],
             "scope":"reference-free local prediction only; not anatomical or clinical approval"}
