@@ -146,3 +146,9 @@ See docs/AI_ONNX_PARITY.md. Require actual executed provider evidence
 and numerical parity on pinned probes, not provider availability alone.
 Do not claim TensorRT speedup, patient accuracy or full-volume equivalence
 from a static export. Keep all probes and raw logits local.
+
+## Matched native comparisons and research candidate
+See docs/AI_RESEARCH_CANDIDATE.md. Require matched image-only prompts,
+existing independently verified results, actual GPU evidence and
+model-linked ONNX/FSI receipts. Missing data remains a blocker;
+never publish a release or authorize medical use through this audit.
