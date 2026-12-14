@@ -202,3 +202,38 @@ def test_zero_directional_audit_zero_storage_direction():
         assert branch["observed_forward_backward_m3_s"] == [0., 0.]
         assert branch["right_derivative_m3_s"] == branch["left_derivative_m3_s"] == 0.
         assert branch["smooth_on_closed_probe_interval"]
+
+
+def test_cross_runner_basis_diagnostics_checked_by_invariants():
+    import copy
+    from eonmedimage.exchange.low_dimensional_state import compare_chart_report, verify_basis_replay
+    chart=LowChart.build(5,.004)
+    b=chart.basis
+    a=b[:,::-1].copy()
+    a[:,0]*=-1
+    g=chart.inventory_gradient
+    def stage(z):
+        return {"basis_orthogonality_frobenius":float(np.linalg.norm(z.T@z-np.eye(z.shape[1]))),
+                "inventory_tangent_residual_m3":float(np.linalg.norm(g@z)),
+                "time_s":.00625,"candidate":{"valve_open":True,"volume_m3":1e-5}}
+    old=stage(a);fresh=stage(b)
+    # Representation-dependent diagnostics may differ within roundoff.
+    old["basis_orthogonality_frobenius"]+=1e-15
+    # Keep the recorded diagnostic a JSON-native float, not a NumPy scalar.
+    old["inventory_tangent_residual_m3"]+=float(1e-16*np.linalg.norm(g))
+    def report(s):
+        return {"schema":"test","stages":{"source":s,"continued":s}}
+    compare_chart_report(report(old),report(fresh))
+    verify_basis_replay(a,b,g,old,fresh)
+    changed=copy.deepcopy(old);changed["candidate"]["valve_open"]=False
+    with pytest.raises(ValueError,match="candidate.valve_open"):
+        compare_chart_report(report(changed),report(fresh))
+    changed=copy.deepcopy(old);changed["candidate"]["volume_m3"]+=1e-16
+    with pytest.raises(ValueError,match="candidate.volume_m3"):
+        compare_chart_report(report(changed),report(fresh))
+    changed=copy.deepcopy(old);changed["basis_orthogonality_frobenius"]=1e-9
+    with pytest.raises(ValueError,match="basis diagnostic"):
+        verify_basis_replay(a,b,g,changed,fresh)
+    broken=a.copy();broken[:,0]+=g/np.linalg.norm(g)*.01
+    with pytest.raises(ValueError,match="basis diagnostic|subspace"):
+        verify_basis_replay(broken,b,g,old,fresh)

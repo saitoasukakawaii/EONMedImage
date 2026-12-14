@@ -12,7 +12,7 @@ from active_torsion_audit import joined_reference
 from active_evidence_review import _inventory,_json
 from eonmedimage.exchange.bundle import digest,dump_json
 from eonmedimage.exchange.low_dimensional_state import (
-    LowChart,outer_payload,zero_state,one_state,zero_algebraic,zero_directional_audit)
+    LowChart,outer_payload,zero_state,one_state,zero_algebraic,zero_directional_audit,compare_chart_report,verify_basis_replay)
 
 SCHEMA="eonmedimage.retained-low-dimensional-state"
 MODES=("storage","area","flow","redistribution")
@@ -172,10 +172,7 @@ def verify(prior,dest,expected_sha=None,directional_output=None):
     if m["prior_receipt_sha256"]!=report["prior_receipt_sha256"]:
         raise ValueError("source evidence identity mismatch")
     old=_json(dest/"report.json")
-    if old!=report:
-        # The same implementation and source should give the same report
-        # on this frozen audit run; no archived value is an oracle.
-        raise ValueError("independent report differs from archived report")
+    compare_chart_report(old,report)
     with np.load(dest/"operands.npz",allow_pickle=False) as data:
         if len(data.files)!=len(arrays) or set(data.files)!=set(arrays):raise ValueError("incomplete chart arrays")
         for k,v in arrays.items():
@@ -183,9 +180,9 @@ def verify(prior,dest,expected_sha=None,directional_output=None):
             if got.shape!=v.shape or got.dtype.kind!=v.dtype.kind:
                 raise ValueError("chart operand shape/type mismatch")
             if k.endswith("_basis"):
-                if (not np.isfinite(got).all() or np.linalg.norm(got.T@got-np.eye(got.shape[1]))>1e-10
-                    or np.linalg.norm(got-v@(v.T@got))>1e-10):
-                    raise ValueError("stored chart basis differs from independently derived subspace")
+                stage=k.removesuffix("_basis")
+                verify_basis_replay(got,v,arrays[stage+"_inventory_gradient"],
+                                    old["stages"][stage],report["stages"][stage])
             elif not np.array_equal(got,v):raise ValueError("chart operand mismatch: "+k)
     if _inventory(dest)!=before:raise ValueError("chart changed during review")
     if directional_output is not None:
