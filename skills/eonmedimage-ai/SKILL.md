@@ -100,3 +100,9 @@ structures and teacher confidence are not verified labels.
 See docs/AI_RESUME_ABLATION.md for operator-approved resources and
 bounded resumable arms. Never submit jobs or remove locks autonomously;
 compare common development objectives separately from held-out accuracy.
+
+## High-resolution development crops
+See docs/AI_DETAIL_DEVELOPMENT.md. Freeze image-only candidate regions
+before loading reference masks, retain explicit negatives and preserve
+patient groups. Do not extend regions using references or treat finer
+interpolation as newly acquired anatomical resolution.

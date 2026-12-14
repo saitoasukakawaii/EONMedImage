@@ -1,0 +1,24 @@
+name: AI detail development
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/detail_development.py'
+      - 'eonmedimage/ai_pipeline/partial_data.py'
+      - 'eonmedimage/ai_pipeline/partial_resume.py'
+      - 'tests/test_ai_detail_development.py'
+      - '.github/workflows/ai-detail-development.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  detail-development-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_detail_development.py tests/test_ai_partial_resume.py
