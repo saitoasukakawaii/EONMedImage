@@ -1,0 +1,53 @@
+name: MEDIMG independent retained kinematic receipt
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/independent_kinematic_receipt.py'
+      - 'scripts/active_independent_kinematic_receipt.py'
+      - 'tests/test_medimg_independent_kinematic_receipt.py'
+      - '.github/workflows/medimg-independent-kinematic-receipt.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-kinematic-receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py pyyaml
+      - run: python -m pytest -q tests/test_medimg_independent_kinematic_receipt.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-ale-kinematic-projection
+          run-id: 49203992861
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-ale
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-nonlinear-joint-projection
+          run-id: 49229379466
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-nonlinear
+      - name: Verify retained physical operands without rerunning the corrector
+        run: |
+          set -euo pipefail
+          python scripts/active_independent_kinematic_receipt.py retained-ale retained-nonlinear | tee independent-kinematic-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-retained-kinematic-receipt
+          path: independent-kinematic-receipt.json
