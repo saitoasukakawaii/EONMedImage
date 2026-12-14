@@ -53,16 +53,18 @@ def select_budgeted_tangent(B,J,volume,raw,*,length_scale_m,velocity_scale_m_s,
             "spectral_rate_limit_s_inv":float(.8*limit),
             "finite_candidate_qualified":False}
     if len(A):
-        u,s,vh=np.linalg.svd(A,full_matrices=False)
-        interval=_interval(s,1e-11*max(1.,float(s[0])))
+        u,sv,vh=np.linalg.svd(A,full_matrices=False)
+        interval=_interval(sv,1e-11*max(1.,float(sv[0])))
         report["velocity_rank_interval"]=interval
         if interval["ambiguous_singular_values"]:
             return {**report,"state":"AMBIGUOUS_VELOCITY_RANK"},None
         r=interval["rank_upper"]
         Ur=u[:,:r]
         O=G-Ur@(Ur.T@G)
+        # Keep the velocity singular values distinct from subsequent wall,
+        # response and shape spectra; the closure is evaluated again later.
         def response(H):
-            return -vh[:r].T@((Ur.T@H)/s[:r,None]) if r else np.zeros((nv,H.shape[1]))
+            return -vh[:r].T@((Ur.T@H)/sv[:r,None]) if r else np.zeros((nv,H.shape[1]))
     else:
         O=G
         report["velocity_rank_interval"]={"rank_lower":0,"rank_upper":0,
