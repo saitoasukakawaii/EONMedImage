@@ -6,7 +6,11 @@ st.set_page_config(page_title='EONMedImage research workbench',layout='wide')
 st.title('EONMedImage | Research workbench')
 st.caption('Local paths only. No automatic upload. Review anatomy, calibration, mesh and physical inputs before execution.')
 st.warning('Research software, not a clinical diagnostic or treatment-planning device. Keep medical files in controlled storage.')
-action=st.selectbox('Workflow',[*ACTIONS,'AI orthogonal slice editor','CPR preview'])
+action=st.selectbox('Workflow',[*ACTIONS,'AI orthogonal slice editor','CPR preview','Linked MPR viewer'])
+if action=='Linked MPR viewer':
+    from eonmedimage.mpr_panel import render
+    render(st)
+    st.stop()
 if action=='CPR preview':
     from eonmedimage.cpr_panel import render
     render(st)
