@@ -106,3 +106,9 @@ See docs/AI_DETAIL_DEVELOPMENT.md. Freeze image-only candidate regions
 before loading reference masks, retain explicit negatives and preserve
 patient groups. Do not extend regions using references or treat finer
 interpolation as newly acquired anatomical resolution.
+
+## Research-readiness audit
+See docs/AI_RESEARCH_READINESS.md for explicit existing study stages.
+Missing data never passes. Verify stored native predictions and
+histories, not a scheduler exit or fabricated receipt. No inference,
+solver run, release publication or clinical approval through this audit.

@@ -1,0 +1,22 @@
+name: AI research readiness
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/research_readiness.py'
+      - 'tests/test_ai_research_readiness.py'
+      - '.github/workflows/ai-research-readiness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readiness-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_research_readiness.py
+      - run: python -m eonmedimage.ai_pipeline.research_readiness --help
