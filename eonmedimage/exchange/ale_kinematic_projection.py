@@ -282,7 +282,7 @@ def cap_flux_audit(chart,old_physical,old_solid,new_physical,new_solid):
         A0,Q0=integrate(x0,faces,sign,u0)
         A1,Qgeometry=integrate(x1,faces,sign,u0)
         _,Q1=integrate(x1,faces,sign,u1)
-        ports[str(tag)]={"outward_normal_x":sign,"reference_area_m2":A0,
+        ports[str(tag)]={"outward_normal_x":sign,"accepted_area_m2":A0,
             "current_area_m2":A1,"area_change_m2":A1-A0,
             "accepted_outward_flux_m3_s":Q0,
             "geometry_only_outward_flux_m3_s":Qgeometry,
