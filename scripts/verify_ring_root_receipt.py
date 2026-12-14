@@ -149,6 +149,87 @@ def evaluate(records, p, root=None):
             "closed": bool(np.all(abs(q)+u <= bound))}
 
 
+def rebuild_matrix(assembly, p0, baseline):
+    """Scatter screened 2x2 blocks rather than trust a reported global matrix."""
+    check(set(assembly["records"]) == set(PORTS), "incomplete screened records")
+    j = np.zeros((3, 3))
+    for d, ix in PORTS.items():
+        row = assembly["records"][d]
+        anchor(row)
+        check(row["domain"] == d and row["time_level"] == "finite_window_mean"
+              and row["flow_orientation"] == "inward_positive"
+              and row["screen"]["screen_passed"] is True, "invalid screened domain")
+        equal(row["held_pressure_pa"], p0[ix], 2)
+        equal(row["screen"]["base_mean_inward_flow_m3_s"], assembly["baseline"][d]["mean_inward_flow_m3_s"], 2)
+        local = vector(np.asarray(row["screen"]["qualified_mean_flow_jacobian"]).reshape(-1), 4).reshape(2, 2)
+        check(np.asarray(row["screen"]["qualified_mean_flow_jacobian"]).shape == (2, 2), "invalid local matrix shape")
+        j[np.ix_(ix, ix)] += local
+    reported = np.asarray(assembly["assembly"]["mean_flow_jacobian_m3_s_pa"])
+    check(reported.shape == (3, 3), "invalid global matrix shape")
+    equal(j.ravel(), reported.ravel(), 9)
+    equal(baseline["residual_m3_s"], assembly["assembly"]["mean_flow_residual_m3_s"], 3)
+    return j
+
+
+def replay_trajectory(j, p0, history, radius=.25):
+    """Check every evaluated direction, including skipped geometric trials.
+
+    This is a fixed-Jacobian receipt replay, not an independent native solver.
+    At a trust/duplicate boundary differing arithmetic may fail closed.
+    """
+    p = vector(p0, 3).copy()
+    current = history[0]
+    check(current["accepted"] is True and current["closed"] is False, "invalid initial iterate")
+    singular = np.linalg.svd(j, compute_uv=False)
+    check(np.isfinite(singular).all() and singular[-1] > max(np.finfo(float).tiny, singular[0]*1e-12),
+          "unresolved screened Jacobian")
+    seen = {tuple(p)}
+    cursor = 1
+    rejected = skipped = 0
+    max_error = 0.
+    for iteration in range(1, 9):
+        r = vector(current["residual_m3_s"], 3)
+        step = np.linalg.solve(j, -r)
+        check(np.isfinite(step).all(), "nonfinite Newton direction")
+        size = float(np.max(abs(step)))
+        if size > radius:
+            step *= radius/size
+        advanced = False
+        for k in range(9):
+            alpha = 2.**(-k)
+            expected = p + alpha*step
+            if (not np.isfinite(expected).all() or np.max(abs(expected-p0)) > radius
+                    or tuple(expected) in seen):
+                skipped += 1
+                continue
+            check(cursor < len(history), "missing evaluated Newton trial")
+            row = history[cursor]
+            check(row["iteration"] == iteration and row["alpha"] == alpha, "Newton iteration/backtrack order mismatch")
+            actual = vector(row["pressure_pa"], 3)
+            error = float(np.max(abs(actual-expected)))
+            # Only a roundoff allowance on replayed pressure commands; never
+            # applied to the physical closure or trust-region acceptance tests.
+            tol = 64*np.finfo(float).eps*max(float(np.max(abs(p))), float(np.max(abs(step))), np.finfo(float).tiny)
+            check(error <= tol, "candidate is not the screened Newton direction")
+            check(tuple(actual) not in seen and np.max(abs(actual-p0)) <= radius, "invalid evaluated command")
+            seen.add(tuple(actual))
+            cursor += 1
+            max_error = max(max_error, error)
+            if not row["accepted"] or (not row["closed"] and
+                    np.max(abs(vector(row["residual_m3_s"], 3))) >= np.max(abs(r))):
+                rejected += 1
+                continue
+            p, current, advanced = actual, row, True
+            break
+        check(advanced, "no acceptable Newton step")
+        if current["closed"]:
+            check(cursor == len(history), "extra trials after Newton closure")
+            return {"fixed_jacobian_trajectory_confirmed": True,
+                    "accepted_iterations": iteration, "rejected_or_nonimproving_trials": rejected,
+                    "geometrically_skipped_trials": skipped, "max_direction_replay_error_pa": max_error}
+    raise ValueError("Newton trajectory exceeds iteration budget")
+
+
 def review(assembly_dir, root_dir, assembly_sha, root_sha):
     a = package(assembly_dir, ASSEMBLY, assembly_sha)
     r = package(root_dir, ROOT, root_sha)
@@ -185,6 +266,7 @@ def review(assembly_dir, root_dir, assembly_sha, root_sha):
             closed.append(actual)
     check(r["state"] == "CLOSED" and len(closed) == 1 and history[-1]["closed"] is True,
           "no unique newly evaluated final root")
+    trajectory = replay_trajectory(rebuild_matrix(a, p0, baseline), p0, history)
     root = closed[0]
     equal(r["candidate_pressure_pa"], root["pressure_pa"], 3)
     check(r["candidate_evidence"] == root["evidence"], "unbound final candidate")
@@ -194,7 +276,7 @@ def review(assembly_dir, root_dir, assembly_sha, root_sha):
             "candidate_pressure_pa": root["pressure_pa"], "residual_m3_s": root["residual_m3_s"],
             "comparison_scale_m3_s": root["comparison_scale_m3_s"],
             "residual_budget_m3_s": root["residual_budget_m3_s"],
-            "receipt_closure_confirmed": True, "raw_state_reconstruction_performed": False,
+            "receipt_closure_confirmed": True, **trajectory, "raw_state_reconstruction_performed": False,
             "native_restart_qualified": False, "periodic_qualified": False}
 
 
