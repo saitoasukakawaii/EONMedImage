@@ -1,0 +1,21 @@
+name: AI coupled window audit
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/coupled_window_audit.py'
+      - 'tests/test_ai_coupled_window_audit.py'
+      - '.github/workflows/ai-coupled-window-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coupled-window-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_coupled_window_audit.py
