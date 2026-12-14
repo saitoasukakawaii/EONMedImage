@@ -1,0 +1,54 @@
+name: MEDIMG retained ALE kinematic projection
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/ale_kinematic_projection.py'
+      - 'scripts/active_ale_projection_audit.py'
+      - 'tests/test_medimg_ale_kinematic_projection.py'
+      - '.github/workflows/medimg-ale-kinematic-projection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retained-ale-projection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py
+      - run: python -m pytest -q tests/test_medimg_ale_kinematic_projection.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-first-window-axial-evidence
+          run-id: 49188002397
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: prior
+      - name: Prepare and independently replay detached geometric candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/active_ale_projection_audit.py prepare prior projection | tee projection-preparation.json
+          sha="$(sha256sum projection/manifest.json | cut -d' ' -f1)"
+          python scripts/active_ale_projection_audit.py verify prior projection --expected-sha256 "$sha" | tee projection-replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-ale-kinematic-projection
+          path: |
+            prior/
+            projection/
+            projection-preparation.json
+            projection-replay.json
