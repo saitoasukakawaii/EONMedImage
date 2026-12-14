@@ -119,3 +119,7 @@ Open Local segmentation editor in the workbench for bounded guarded LPS brushes,
 ## MEDIMG-IMAGING-07: paired-phase CTA remodeling
 
 Compare reviewed baseline and follow-up native label sections after independently gated rigid LPS alignment, with explicit landmark error and bidirectional common-support checks. Run `eonmedimage phase-remodeling local-spec.json new-report.json` or select Paired-phase CTA remodeling in the workbench. See [paired-phase remodeling documentation](docs/MEDIMG_IMAGING_07_REMODELING.md). Research-only geometric comparison, not clinical qualification.
+
+## MEDIMG-IMAGING-08A: verified scalar volume exchange
+
+Export native intensity, mask and label volumes to NIfTI, NRRD, MHA, VTI and NPZ with exact voxel and physical geometry round-trip gates and replayable hash manifests. Run `eonmedimage volume-exchange spec.json new-directory` or select Verified volume exchange. See [volume exchange documentation](docs/MEDIMG_IMAGING_08A_EXCHANGE.md). DICOM SEG requires a separate source-reference-aware workflow.
