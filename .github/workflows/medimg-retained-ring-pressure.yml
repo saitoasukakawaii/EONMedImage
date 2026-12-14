@@ -1,0 +1,68 @@
+name: MEDIMG retained ring pressure closure
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/frozen_ring_pressure.py'
+      - 'eonmedimage/exchange/retained_ring_pressure.py'
+      - 'scripts/active_retained_ring_pressure_audit.py'
+      - 'tests/test_medimg_retained_ring_pressure.py'
+      - '.github/workflows/medimg-retained-ring-pressure.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  retained-ring-pressure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py pyyaml
+      - run: python -m pytest -q tests/test_medimg_frozen_ring_pressure.py tests/test_medimg_retained_ring_pressure.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-low-dimensional-state-chart
+          run-id: 49204212704
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-low
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-joint-restart-candidates
+          run-id: 49223731879
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-joint
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-interface-flow-diagnostics
+          run-id: 49228658047
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-interface
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-native-instantaneous-ports
+          run-id: 49234890252
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-native
+      - name: Solve and independently verify eight retained frozen-ring pressure cases
+        run: |
+          set -euo pipefail
+          python scripts/active_retained_ring_pressure_audit.py retained-low retained-joint retained-interface retained-native retained-ring-pressure | tee retained-ring-pressure-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-frozen-ring-pressure
+          path: |
+            retained-ring-pressure/
+            retained-ring-pressure-receipt.json
