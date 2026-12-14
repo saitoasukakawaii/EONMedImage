@@ -119,7 +119,7 @@ def test_cap_flux_audit_detects_area_change_at_unchanged_normal_velocity():
     report=cap_flux_audit(c,a,d,na,nd)
     inlet,outlet=report["ports"]["1"],report["ports"]["2"]
     for p in (inlet,outlet):
-        assert p["reference_area_m2"]==pytest.approx(.5)
+        assert p["accepted_area_m2"]==pytest.approx(.5)
         assert p["current_area_m2"]==pytest.approx(.6)
         assert p["velocity_flux_change_m3_s"]==pytest.approx(0.)
     assert inlet["accepted_outward_flux_m3_s"]==pytest.approx(-1/3)
