@@ -6,9 +6,9 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts/native_1d_fork"))
-from audit import audit_fork,split_adapter,wrap_adapter
-from apply_overlay import replace_once
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+from native_1d_fork.audit import audit_fork,split_adapter,wrap_adapter
+from native_1d_fork.apply_overlay import replace_once
 
 
 def sample():
