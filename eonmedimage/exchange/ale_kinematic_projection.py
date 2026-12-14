@@ -228,6 +228,74 @@ def velocity_constraints(chart,physical,solid_d):
     return A,np.asarray(cap,float).reshape(-1,n)
 
 
+def cap_flux_audit(chart,old_physical,old_solid,new_physical,new_solid):
+    """Exact P1 cap quadrature on each configuration, outward-positive SI flux.
+
+    The state chart is restricted to two fixed-normal Cartesian x caps.
+    Check the sign against the adjacent fluid cell rather than trusting
+    triangle winding. This reports a defect; it does not impose flux
+    preservation or certify native DAE equilibrium.
+    """
+    from itertools import combinations
+
+    accepted_coordinates(chart,old_physical,old_solid)
+    accepted_coordinates(chart,new_physical,new_solid)
+    x0=chart.coordinates(old_physical,old_solid)[0]
+    x1=chart.coordinates(new_physical,new_solid)[0]
+    u0=np.asarray(old_physical,float)[:,:3]
+    u1=np.asarray(new_physical,float)[:,:3]
+    cap_keys={tuple(sorted(face)) for faces in chart.cap.values() for face in faces}
+    owners={}
+    for tet in chart.fluid:
+        for face in combinations(tet.tolist(),3):
+            key=tuple(sorted(face))
+            if key in cap_keys:
+                if key in owners:
+                    raise ValueError("cap face must have one fluid owner")
+                owners[key]=next(i for i in tet if i not in face)
+    if set(owners)!=cap_keys:
+        raise ValueError("cap face lacks fluid owner")
+
+    def integrate(x,faces,sign,u):
+        plane=x[np.unique(faces),0]
+        if np.ptp(plane)!=0:
+            raise ValueError("cap flux audit requires fixed Cartesian plane")
+        areas=[];flux=[]
+        for face in faces:
+            a,b,c=x[face]
+            opposite=owners[tuple(sorted(face))]
+            if sign*(x[opposite,0]-a[0])>=0:
+                raise ValueError("cap outward normal inconsistent with fluid owner")
+            area=abs((b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]))/2
+            if not math.isfinite(area) or area<=0:
+                raise ValueError("invalid current cap triangle area")
+            areas.append(float(area))
+            flux.append(sign*float(area)*math.fsum(u[face,0].tolist())/3)
+        A,Q=math.fsum(areas),math.fsum(flux)
+        if not math.isfinite(A) or not math.isfinite(Q):
+            raise ValueError("nonfinite cap quadrature")
+        return A,Q
+
+    ports={}
+    for tag,faces in sorted(chart.cap.items()):
+        sign=-1 if tag==1 else 1
+        A0,Q0=integrate(x0,faces,sign,u0)
+        A1,Qgeometry=integrate(x1,faces,sign,u0)
+        _,Q1=integrate(x1,faces,sign,u1)
+        ports[str(tag)]={"outward_normal_x":sign,"reference_area_m2":A0,
+            "current_area_m2":A1,"area_change_m2":A1-A0,
+            "accepted_outward_flux_m3_s":Q0,
+            "geometry_only_outward_flux_m3_s":Qgeometry,
+            "repaired_outward_flux_m3_s":Q1,
+            "geometry_flux_change_m3_s":Qgeometry-Q0,
+            "velocity_flux_change_m3_s":Q1-Qgeometry,
+            "total_flux_change_m3_s":Q1-Q0}
+    return {"ports":ports,
+            "net_outward_flux_change_m3_s":math.fsum(
+                p["total_flux_change_m3_s"] for p in ports.values()),
+            "scope":"instantaneous physical cap flux audit, not a time-window inventory or DAE conservation gate"}
+
+
 def minimum_metric_correction(A,b,M,*,rank_rtol=1e-11,residual_rtol=1e-9):
     """Minimum x^T M x subject to A x=b; reject incompatible constraints."""
     A=np.asarray(A,float)
@@ -290,4 +358,5 @@ def recover_velocity(chart,old_physical,old_solid,new_physical,new_solid,
               "cell_divergence_defect_after_s_inv":_norm(A1@got-A0@v),
               "normal_cap_velocity_defect_m_s":_norm(C1@(got-v)),
               "pressure_unchanged":True,
+              "cap_flux_audit":cap_flux_audit(chart,old_physical,old_solid,a,new_solid),
               "scope":"mass-metric kinematic correction, not pressure or momentum equilibrium"}

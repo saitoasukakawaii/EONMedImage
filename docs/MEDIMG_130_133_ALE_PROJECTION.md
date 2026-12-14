@@ -72,3 +72,18 @@ momentum recovery, ALE temporal consistency, port history and exact
 closed-system inventory correction, MEDIMG-134–135 other-domain
 independent state mapping, and MEDIMG-136 native full-period action
 are not certified by this work. No clinical or full Floquet claim.
+
+
+## Follow-up: instantaneous cap flux diagnostic
+
+Successful kinematic recovery now reports the exact P1 face integral
+of the physical velocity on both accepted and perturbed Cartesian caps.
+For each triangle the integral is its current area times the mean of its
+three nodal normal velocities. Outward signs are checked against the
+adjacent fluid tetrahedron, independently of triangle winding. The
+report separates the geometry-only flux difference from the velocity
+repair difference and records the net outward flux change in SI units.
+The cap area can change even if all nodal normal velocities are
+unchanged; a manufactured transverse stretch demonstrates this.
+This is an audit only, not a new flux constraint, time-integrated ALE
+inventory correction, or native momentum/pressure equilibrium result.

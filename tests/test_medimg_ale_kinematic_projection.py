@@ -6,7 +6,7 @@ from eonmedimage.exchange.state_chart import StateChart,expand
 from eonmedimage.exchange.ale_kinematic_projection import (
     accepted_coordinates,laplace_extension,with_geometry,volume_data,
     finite_volume_pair,minimum_metric_correction,recover_velocity,
-    velocity_mass,velocity_constraints)
+    velocity_mass,velocity_constraints,cap_flux_audit)
 
 
 def prism():
@@ -99,8 +99,45 @@ def test_velocity_recovery_preserves_old_divergence_and_pressure():
         assert report["cell_divergence_defect_after_s_inv"]<1e-10
         assert report["normal_cap_velocity_defect_m_s"]<1e-12
         assert report["pressure_unchanged"]
+        assert set(report["cap_flux_audit"]["ports"])=={"1","2"}
         np.testing.assert_array_equal(r[:,3:7],na[:,3:7])
         np.testing.assert_array_equal(r[sorted(c.shared),:3],r[sorted(c.shared),7:10])
         M=velocity_mass(c,na,nd,1060.,1100.)
         np.testing.assert_allclose(M,M.T,atol=1e-13)
         assert np.linalg.eigvalsh(M).min()>0
+
+
+def test_cap_flux_audit_detects_area_change_at_unchanged_normal_velocity():
+    c,a,d=prism()
+    # Only the independent fluid cap nodes carry axial velocity.
+    a[0,0]=2.;a[3,0]=3.
+    # Uniform transverse stretch: both triangular cap areas grow by 20%.
+    q=np.array([.2*c.points[node,1] if component==1 else 0.
+                for _,node,component in c.geometry_keys])
+    na,nd=with_geometry(c,a,d,q)
+    np.testing.assert_array_equal(a[:,:3],na[:,:3])
+    report=cap_flux_audit(c,a,d,na,nd)
+    inlet,outlet=report["ports"]["1"],report["ports"]["2"]
+    for p in (inlet,outlet):
+        assert p["reference_area_m2"]==pytest.approx(.5)
+        assert p["current_area_m2"]==pytest.approx(.6)
+        assert p["velocity_flux_change_m3_s"]==pytest.approx(0.)
+    assert inlet["accepted_outward_flux_m3_s"]==pytest.approx(-1/3)
+    assert inlet["repaired_outward_flux_m3_s"]==pytest.approx(-.4)
+    assert outlet["accepted_outward_flux_m3_s"]==pytest.approx(.5)
+    assert outlet["repaired_outward_flux_m3_s"]==pytest.approx(.6)
+    assert report["net_outward_flux_change_m3_s"]==pytest.approx(1/30)
+    # The owning cell, not arbitrary face winding, determines the sign.
+    c.cap[1]=c.cap[1][:,::-1]
+    assert cap_flux_audit(c,a,d,na,nd)==report
+
+
+def test_cap_flux_audit_zero_geometry_change_and_velocity_delta():
+    c,a,d=prism()
+    na=a.copy()
+    na[0,0]=3.
+    report=cap_flux_audit(c,a,d,na,d)
+    p=report["ports"]["1"]
+    assert p["geometry_flux_change_m3_s"]==pytest.approx(0.)
+    assert p["velocity_flux_change_m3_s"]==pytest.approx(-.5)
+    assert report["net_outward_flux_change_m3_s"]==pytest.approx(-.5)
