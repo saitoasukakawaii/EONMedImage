@@ -1,0 +1,64 @@
+diff --git a/include/eoncardiocoupling/eonsim_fsi_adapter.hpp b/include/eoncardiocoupling/eonsim_fsi_adapter.hpp
+--- a/include/eoncardiocoupling/eonsim_fsi_adapter.hpp
++++ b/include/eoncardiocoupling/eonsim_fsi_adapter.hpp
+@@ -25,5 +25,7 @@
+     std::unique_ptr<Model> clone() const override;
+     // Synthetic, single-rank, matching BE velocity-only impulse; independent immutable generation.
+-    std::unique_ptr<Model> fork_axial_velocity(double omega_rad_s) const;
++    std::unique_ptr<Model> fork_axial_velocity(double omega_rad_s) const;
++    // Three trace-free transverse affine velocity modes (rates in 1/s).
++    std::unique_ptr<Model> fork_transverse_velocity(double rotation,double stretch,double shear) const;
+     Vector advance(double t,double h,const Vector& pressure_pa) override;
+     // A same-workspace checkpoint references a concrete immutable native
+diff --git a/src/eonsim_fsi_adapter.cpp b/src/eonsim_fsi_adapter.cpp
+--- a/src/eonsim_fsi_adapter.cpp
++++ b/src/eonsim_fsi_adapter.cpp
+@@ -152,6 +152,9 @@
+     return std::make_unique<EonSimFsiAdapter>(*this);
+ }
+-std::unique_ptr<Model> EonSimFsiAdapter::fork_axial_velocity(double omega) const {
+-    auto& c=*ctx_;
++std::unique_ptr<Model> EonSimFsiAdapter::fork_axial_velocity(double omega) const {
++    return fork_transverse_velocity(omega,0.,0.);
++}
++std::unique_ptr<Model> EonSimFsiAdapter::fork_transverse_velocity(double rotation,double stretch,double shear) const {
++    auto& c=*ctx_;
+     const auto& mesh=*c.mesh;const auto& f=c.cfg.fsi;
+     // This is deliberately NOT a generic checkpoint editor. Keep the
+@@ -163,5 +166,6 @@
+     };
+     require_all(c.comm,c.ranks==1&&step_>0&&!checkpoint_.empty()&&
+-        std::isfinite(omega)&&std::abs(omega)<=.01&&!mesh.reference_projection&&
++        std::isfinite(rotation)&&std::isfinite(stretch)&&std::isfinite(shear)&&
++        std::abs(rotation)+std::abs(stretch)+std::abs(shear)<=.01&&!mesh.reference_projection&&
+         f.elastic&&!f.domains.solid_mesh.empty()&&!f.external_window&&!f.inlet&&!f.inlet_flow&&
+         f.domains.rcr_outlets.empty()&&f.domains.fluid_constraints.empty()&&
+@@ -172,5 +176,5 @@
+         f.external_normal_axes.at(1)==0&&f.external_normal_axes.at(2)==0,
+         "Axial impulse requires reviewed single-rank matching full-cap BE");
+-    agree(c.comm,{omega,double(step_),time_});
++    agree(c.comm,{rotation,stretch,shear,double(step_),time_});
+     // Recreate the same physical trial aliases, without building a matrix.
+     auto reduced=eonsim::make_dual_fsi_layout(c.comm,mesh,f.domains,false,false,
+@@ -197,6 +201,6 @@
+                 throw std::runtime_error("Impulse source has inconsistent matching trace");
+         }
+-        // Current spatial rigid rotation is a linear, divergence-free P1
+-        // increment in the fluid; its normal cap component is exactly zero.
++        // Affine trace-free transverse increment in current coordinates.
++        // Every mode preserves axial cap velocity and exact P1 divergence.
+         const double y=mesh.nodes[n].position[1]+(fluid?a[Layout::dof(n,Layout::mesh_offset+1)]:d[3*n+1]);
+         const double z=mesh.nodes[n].position[2]+(fluid?a[Layout::dof(n,Layout::mesh_offset+2)]:d[3*n+2]);
+@@ -203,3 +207,4 @@
+-        const double change[3]{0.,-omega*z,omega*y};
++        const double change[3]{0.,stretch*y+(shear-rotation)*z,
++                                  (shear+rotation)*y-stretch*z};
+         for(int side=0;side<2;++side)if(side?solid:fluid)for(int k=0;k<3;++k) {
+             const auto slot=static_cast<std::size_t>(Layout::dof(n,(side?Layout::structure_offset:0)+k));
+@@ -215,5 +220,5 @@
+         }
+     }
+-    if(omega!=0.&&std::none_of(delta.begin(),delta.end(),[](double x){return x!=0.;}))
++    if((rotation!=0.||stretch!=0.||shear!=0.)&&std::none_of(delta.begin(),delta.end(),[](double x){return x!=0.;}))
+         throw std::runtime_error("Empty axial impulse");
+     for(std::size_t i=0;i<q.size();++i)if(assigned[i])q[i]+=delta[i];
