@@ -138,4 +138,13 @@ if __name__=="__main__":
         if mode=="audit":cmd.add_argument("output",type=Path)
     args=p.parse_args()
     result=stage(args.prior,args.work) if args.mode=="stage" else audit(args.prior,args.work,args.output)
+    if args.mode=="audit":
+        report=args.output/"report.json"
+        manifest=args.output/"manifest.json"
+        require(not report.exists() and not report.is_symlink()
+                and not manifest.exists() and not manifest.is_symlink(),
+                "refuse overwrite pressure response evidence")
+        dump_json(report,result)
+        dump_json(manifest,{"schema":result["schema"],"version":1,
+                            "files":_inventory(args.output)})
     print(json.dumps(result,indent=2,allow_nan=False))
