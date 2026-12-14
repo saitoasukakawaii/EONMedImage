@@ -7,6 +7,7 @@ audited. No native checkpoint is published as a coupled accepted state.
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 
@@ -27,9 +28,12 @@ from eonmedimage.exchange.window_ring_newton import solve_window,source_key
 
 
 def launch(args,log):
+    env=os.environ.copy()
+    native_lib=env.get("MEDIMG_NATIVE_LD_LIBRARY_PATH")
+    if native_lib:env["LD_LIBRARY_PATH"]=native_lib
     with log.open("x",encoding="utf-8") as out:
         subprocess.run([str(x) for x in args],stdout=out,stderr=subprocess.STDOUT,
-                       check=True,timeout=300)
+                       check=True,timeout=300,env=env)
 
 
 def command(path,values):
