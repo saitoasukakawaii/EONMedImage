@@ -4,6 +4,10 @@ import math
 import numpy as np
 import pytest
 
+# Dedicated retained-state CI installs PyYAML explicitly. The minimal
+# project test extra does not require this optional wire-format reader.
+pytest.importorskip("yaml")
+
 from eonmedimage.exchange.low_dimensional_state import (
     PA_PER_MMHG, M3_PER_ML, NODES, BRANCHES, ONE_FIELDS, LowChart,
     outer_payload, zero_algebraic, zero_state, one_state)
