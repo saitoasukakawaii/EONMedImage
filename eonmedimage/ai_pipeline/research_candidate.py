@@ -60,7 +60,6 @@ def _onnx_link(spec,ready):
 
 def audit(spec_path):
     from . import research_readiness as rr,foundation_compare as fc,propagation_cohort as pc
-    from . import runtime_benchmark as rb,onnx_parity as op
     sha=digest(spec_path); d=_read(spec_path)
     if (set(d)!={"schema","gates","stages"} or d["schema"]!=SCHEMA
             or not isinstance(d["stages"],dict) or set(d["stages"])!=set(STAGES)):
@@ -83,6 +82,7 @@ def audit(spec_path):
                 passed=r["all_declared_research_gates_met"] is True
                 summary={"receipt_sha256":e["sha256"],"blockers":r["blockers"]}
             elif name=="gpu_scaling":
+                from . import runtime_benchmark as rb
                 if set(e)!={"strong","weak"}:
                     raise ValueError("separate strong and weak receipt sets required")
                 modes={}; passed=True
@@ -104,6 +104,7 @@ def audit(spec_path):
                 passed=r["both_study_gates_met"] is True
                 summary={"receipt_sha256":e["sha256"],"statistics":r["statistics"]}
             elif name=="onnx":
+                from . import onnx_parity as op
                 if set(e)!={"spec","run","receipt_sha256"}:
                     raise ValueError("explicit ONNX parity artifact required")
                 p=_read(e["spec"]); _onnx_link(p,readiness)
