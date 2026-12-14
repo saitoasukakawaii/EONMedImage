@@ -1,11 +1,13 @@
 """Manufactured tests for detached joint candidate acceptance gates."""
 from copy import deepcopy
+import json
 
 import numpy as np
 import pytest
 
 from eonmedimage.exchange.joint_restart import (
-    audit_inventory, bind_accepted_source, domain_inventory, verify_cap_candidates)
+    audit_inventory, bind_accepted_source, domain_inventory, verify_cap_candidates,
+    verify_legacy_native_1d_receipt)
 
 
 def source():
@@ -80,3 +82,20 @@ def test_cap_incompatible_arm_cannot_supply_candidate_arrays():
     report["compatible_arms"] = 1
     assert verify_cap_candidates(report, [
         "full_plus_physical", "full_plus_solid_displacement"]) == {"full_plus"}
+
+
+def test_legacy_native_1d_stdout_receipt_requires_exact_terminal_report():
+    report = {"schema":"eonmedimage.native-1d-interior-fork",
+              "cases":{"source/area-full-plus":{"volume_m3":2.2627311527737308e-5}}}
+    terminal = json.dumps(report, indent=2, allow_nan=False)
+    logs = "Arteries number is: 1.\nEvery node num of arteries is: [ [1, 2],  ].\nconstruct b0001 artery!\n\n"
+    verify_legacy_native_1d_receipt(report, terminal+"\n")
+    verify_legacy_native_1d_receipt(report, logs+terminal+"\n")
+    changed = deepcopy(report)
+    changed["cases"]["source/area-full-plus"]["volume_m3"] *= 2
+    wrong = json.dumps(changed, indent=2, allow_nan=False)
+    for receipt in (logs+wrong, logs+terminal[:-1], logs+terminal+"\nextra",
+                    logs+terminal+"\n"+wrong, "incomplete line "+terminal,
+                    logs, terminal.replace('"schema":', '"schema": "duplicate",\n  "schema":')):
+        with pytest.raises(ValueError, match="terminal receipt differs"):
+            verify_legacy_native_1d_receipt(report, receipt)
