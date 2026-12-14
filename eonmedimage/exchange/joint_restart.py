@@ -2,6 +2,7 @@
 
 This module never edits native checkpoints or certifies coupled DAE equilibrium.
 """
+import json
 import math
 
 import numpy as np
@@ -93,3 +94,18 @@ def verify_cap_candidates(report, operand_names):
     if set(operand_names) != arrays or report["compatible_arms"] != len(accepted):
         raise ValueError("retained cap arms/operands mismatch")
     return accepted
+
+
+def verify_legacy_native_1d_receipt(report, receipt_text):
+    """Verify the exact terminal JSON emitted by the pinned native 1D audit.
+
+    Its historical tee output includes native initialization diagnostics on
+    stdout. The report itself is read from the strict standalone JSON file.
+    Do not search for an arbitrary matching object inside a log or discard
+    malformed trailing data: only the complete final serialized report on
+    a fresh line is accepted.
+    """
+    expected = json.dumps(report, indent=2, allow_nan=False)
+    actual = receipt_text.rstrip("\n")
+    if actual != expected and not actual.endswith("\n"+expected):
+        raise ValueError("native 1D terminal receipt differs from report")
