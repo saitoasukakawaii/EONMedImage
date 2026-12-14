@@ -188,3 +188,33 @@ def test_cli_workbench_and_rejected_report(tmp_path):
     denied=tmp_path/"rejected.json"
     assert main(["phase-remodeling",str(spec),str(denied)])==2
     assert json.loads(denied.read_text(encoding="utf-8"))["remodeling"] is None
+
+
+def test_label_specific_support_withholds_native_volume_change():
+    images,path,cfg,a=phantom()
+    images=list(images)
+    # A reviewed optional label near the fixed grid edge is wholly
+    # interior natively, but outside the other phase's mapped support.
+    for i in (2,3):
+        v=images[i]; d=v.data.copy(); d[1,5:7,5:7]=3
+        images[i]=v.with_data(d)
+    a[:3,3]+=np.array([2.,0.,0.])
+    cfg=supplied(cfg,a)
+    cfg["min_common_support_fraction"]=.85
+    for row in cfg["validation_landmarks"]:
+        row["moving_lps_mm"][0]+=2.
+    p=run(images,path,cfg,label_ids={**IDS,"thrombus":3})
+    assert p["registration"]["status"]=="RESEARCH_GATES_PASSED"
+    assert p["common_support"]["fixed_to_moving"]["labels"]["thrombus"]["source_label_support_fraction"]==0
+    m=p["remodeling"]["native_label_volumes"]["thrombus"]
+    assert m["status"]=="native_label_not_fully_in_common_support"
+    assert m["change_mm3"] is None
+
+
+def test_empty_true_lumen_not_interpreted_as_occlusion():
+    images,path,cfg,a=phantom()
+    images=list(images)
+    v=images[3]; d=v.data.copy(); d[d==1]=0
+    images[3]=v.with_data(d)
+    with pytest.raises(ValueError,match="nonempty true lumen"):
+        run(images,path,cfg)

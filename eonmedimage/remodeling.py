@@ -15,7 +15,7 @@ from .io.volume import read_volume
 from .label_editor import fingerprint
 from .vascular.paths import VesselPath
 from .vascular.longitudinal_profile import longitudinal_profile, TARGETS
-from .vascular.section_profile import REQUIRED, OPTIONAL, MAX_STATIONS, _json
+from .vascular.section_profile import REQUIRED, OPTIONAL, MAX_STATIONS, _json, _positive
 
 MAX_VOXELS = 8_000_000
 MAX_LANDMARKS = 256
@@ -121,6 +121,10 @@ def _check_inputs(fixed,moving,fixed_labels,moving_labels,label_ids):
         maximum=1 if labels.data.dtype.kind=="b" else int(np.iinfo(labels.data.dtype).max)
         if any(v>maximum for v in label_ids.values()):
             raise ValueError("label ID exceeds native dtype")
+        # The established normal-section contract requires a reviewed
+        # nonempty TL. Whole-phase missing TL is not an occlusion diagnosis.
+        if not np.any(labels.data==np.asarray(label_ids["true_lumen"],dtype=labels.data.dtype)):
+            raise ValueError("reviewed nonempty true lumen required in both phases")
 
 
 def _sample_support(source,target,a,label_ids):
@@ -192,7 +196,7 @@ def _phase_masks(labels,label_ids,spatial=None):
                          spatial or labels.spatial,"mask") for k,v in label_ids.items()}
 
 
-def _measure(fixed_labels,moving_labels,label_ids,a,path,section):
+def _measure(fixed_labels,moving_labels,label_ids,a,path,section,f_support,m_support):
     # Rigid coordinate re-expression only: native moving voxel bytes unchanged.
     # Both phases are sampled at exactly the same baseline physical planes.
     q,t=a[:3,:3],a[:3,3]
@@ -208,6 +212,9 @@ def _measure(fixed_labels,moving_labels,label_ids,a,path,section):
             status="label_absent_in_one_or_both_phases"
         elif x["touches_image_boundary"] or y["touches_image_boundary"]:
             status="native_label_touches_image_boundary"
+        elif (f_support["labels"][name]["source_label_support_fraction"]!=1.
+              or m_support["labels"][name]["source_label_support_fraction"]!=1.):
+            status="native_label_not_fully_in_common_support"
         native[name]={"fixed":x,"moving":y,"status":status,"change_mm3":
                       _change(x["observed_volume_mm3"],y["observed_volume_mm3"]) if status=="ok" else None}
     pf=longitudinal_profile(fixed_masks,path,**section)
@@ -253,6 +260,7 @@ def compare_phases(fixed,moving,fixed_labels,moving_labels,*,label_ids,path,sect
     if (not isinstance(path,VesselPath) or len(path.points)>MAX_STATIONS
             or not isinstance(section,dict) or set(section)!={"half_width_mm","sample_step_mm","station_step_mm"}):
         raise ValueError("reviewed baseline path and explicit section sampling required")
+    section={k:_positive(v,k) for k,v in section.items()}
     if not _inside(fixed.spatial.index(path.points),fixed.shape).all():
         raise ValueError("baseline centerline outside voxel-center support")
     if not isinstance(registration,dict):
@@ -315,7 +323,7 @@ def compare_phases(fixed,moving,fixed_labels,moving_labels,*,label_ids,path,sect
                               "method":"nearest_integer_label_on_native_source_voxel_centers"},
             "remodeling":None}
     if not reasons:
-        report["remodeling"]=_measure(fixed_labels,moving_labels,label_ids,a,path,section)
+        report["remodeling"]=_measure(fixed_labels,moving_labels,label_ids,a,path,section,f_support,m_support)
     return report
 
 

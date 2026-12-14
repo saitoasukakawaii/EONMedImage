@@ -40,7 +40,10 @@ Supply a local reviewed JSON request (paths relative to the request):
 Example coordinates, transform and thresholds are illustrative, not clinical
 defaults. Each phase must have an aligned scalar intensity and integer label
 volume; zero is background, optional flap/thrombus IDs are explicit and no
-unknown IDs are silently remapped. Crop to at most 8 million voxels per source
+unknown IDs are silently remapped. Both phases require a nonempty reviewed
+true lumen, matching the normal-section measurement contract. A wholly
+absent TL is rejected rather than interpreted as occlusion.
+Crop to at most 8 million voxels per source
 volume. Import DICOM locally via the existing reviewed volume workflow.
 
 Run `eonmedimage phase-remodeling local-spec.json new-report.json`, or select
@@ -77,7 +80,8 @@ sample counts, not a symmetric physical overlap volume.
 
 Native label volume is the observed voxel count times native voxel volume;
 do not interpret it as a complete vessel volume. Complete-volume change is
-withheld when either label is absent or touches an image boundary.
+withheld when either label is absent, touches an image boundary, or has
+native voxel centers outside the opposite phase's mapped support.
 Cropped ROIs and annotations require separate anatomical review even if the
 boundary check passes. No relative change is supplied for a zero baseline.
 
