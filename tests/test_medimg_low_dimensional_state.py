@@ -219,7 +219,8 @@ def test_cross_runner_basis_diagnostics_checked_by_invariants():
     old=stage(a);fresh=stage(b)
     # Representation-dependent diagnostics may differ within roundoff.
     old["basis_orthogonality_frobenius"]+=1e-15
-    old["inventory_tangent_residual_m3"]+=1e-16*np.linalg.norm(g)
+    # Keep the recorded diagnostic a JSON-native float, not a NumPy scalar.
+    old["inventory_tangent_residual_m3"]+=float(1e-16*np.linalg.norm(g))
     def report(s):
         return {"schema":"test","stages":{"source":s,"continued":s}}
     compare_chart_report(report(old),report(fresh))
