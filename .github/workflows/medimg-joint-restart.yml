@@ -1,0 +1,73 @@
+name: MEDIMG retained joint restart candidates
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/joint_restart.py'
+      - 'scripts/active_joint_restart_audit.py'
+      - 'tests/test_medimg_joint_restart.py'
+      - '.github/workflows/medimg-joint-restart.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  joint-restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py pyyaml
+      - run: python -m pytest -q tests/test_medimg_joint_restart.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-low-dimensional-state-chart
+          run-id: 49204212704
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-low
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-ale-kinematic-projection
+          run-id: 49203992861
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-ale
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-retained-0d-forks
+          run-id: 49217702789
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-native-0d
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-retained-1d-forks
+          run-id: 49217696907
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-native-1d
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-cap-flux-projection
+          run-id: 49217781088
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-cap
+      - name: Independently bind and compose the retained source-stage candidates
+        run: |
+          set -euo pipefail
+          python scripts/active_joint_restart_audit.py retained-low retained-ale retained-native-0d retained-native-1d retained-cap joint-restart | tee joint-restart-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-joint-restart-candidates
+          path: |
+            joint-restart/
+            joint-restart-receipt.json
