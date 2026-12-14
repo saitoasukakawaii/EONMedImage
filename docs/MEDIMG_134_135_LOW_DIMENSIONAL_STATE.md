@@ -68,3 +68,30 @@ complete consistent DAE perturbation, and the native full-period
 return operator (MEDIMG-136) remain open. Do not write the detached
 candidates directly into a native checkpoint or interpret their
 tangent dimension as a certified complete DAE state space.
+
+
+## Follow-up: fixed-time ideal-valve directional audit
+
+At fixed absolute time and fixed prescribed ports the pressure direction
+is E(t) dV/ds. For each ideal valve q=max(delta p,0)/R, a baseline
+strictly inside one active set has its corresponding linear tangent.
+At delta p=0, the right derivative is max(d(delta p)/ds,0)/R and the
+left derivative is min(d(delta p)/ds,0)/R. A nonzero directional slope
+can also cross a switch away from the baseline; the report identifies
+the exact crossing in dimensionless probe coordinates and compares
+observed forward/backward secants to the finite hinge-law prediction.
+A centered difference over a crossing is not a smooth local Jacobian.
+
+The existing retained evidence format remains unchanged. An optional
+separate JSON report is generated only after independently replaying
+and verifying an explicitly anchored chart manifest:
+
+    python scripts/active_low_dimensional_state_audit.py verify PRIOR CHART --expected-sha256 SHA256 --directional-output valve-directional-audit.json
+
+The report binds the prior receipt and chart manifest, covers both
+accepted stages, all four directions and both amplitudes, and records a
+floating-point secant error budget. Manufactured tests exercise a
+baseline kink, a switch crossed only by the full probe, and zero
+storage direction. This is a detached fixed-time 0D algebraic diagnostic;
+it is not a native restart, historical quadrature derivative, 1D cache
+recovery, coupled return operator, or Floquet qualification.
