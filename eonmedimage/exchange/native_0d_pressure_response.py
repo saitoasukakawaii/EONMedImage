@@ -25,7 +25,7 @@ def substep_times(start, duration, max_h):
 def within(a,b,atol,rtol,label):
     a,b=np.asarray(a,float),np.asarray(b,float)
     require(a.shape==b.shape and np.isfinite(a).all() and np.isfinite(b).all()
-            and np.all(abs(a-b)<=atol+rtol*np.maximum(abs(a),abs(b)),label)
+            and np.all(abs(a-b)<=atol+rtol*np.maximum(abs(a),abs(b))),label)
 
 
 def audit_trace(fixture, source, endpoints, duration, pressure_pa, native_volume):
