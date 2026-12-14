@@ -124,7 +124,17 @@ diff --git a/src/physics/fsi/assembly.cpp b/src/physics/fsi/assembly.cpp
 +    } else {
          const bool trace=field=="interface";
          for(const auto row:l.fields.at(trace?"structure":field)) {
-@@ -641,8 +690,12 @@
+@@ -627,5 +676,9 @@
+     PetscOwner<Vec,VecDestroy> action,assembled,finite_difference;
+     EONSIM_PETSC(VecCreateMPI(comm,l.owned,l.global,action.put()));EONSIM_PETSC(VecDuplicate(action.get(),assembled.put()));EONSIM_PETSC(VecDuplicate(action.get(),finite_difference.put()));
++    // Conforming action_phase inserts the native -1 sentinel for eliminated rows.
++    // Match the production action-vector assembly contract for this scratch Vec.
++    if(axial)
++        EONSIM_PETSC(VecSetOption(action.get(),VEC_IGNORE_NEGATIVE_INDICES,PETSC_TRUE));
+     EONSIM_PETSC(VecSet(action.get(),0.));EONSIM_PETSC(VecSet(assembled.get(),0.));EONSIM_PETSC(VecSet(finite_difference.get(),0.));
+     int bad=0,any=0;
+     try {
+@@ -641,8 +694,12 @@
                  double product=0;
                  for(int col=0;col<nd;++col)product+=j[nd*row+col]*physical_direction[nc*mesh.cells[e].nodes[col/active.count]+active.first+col%active.count];
 -                assembly_plan.maps[cell.offset+row].test([&](PetscInt id,double weight) {
@@ -141,7 +151,7 @@ diff --git a/src/physics/fsi/assembly.cpp b/src/physics/fsi/assembly.cpp
 +                });
              }
          }
-@@ -651,5 +704,27 @@
+@@ -651,5 +708,27 @@
      if(any)throw std::runtime_error("Projected action verification local evaluation failed");
      for(Vec v:{action.get(),assembled.get(),finite_difference.get()}){EONSIM_PETSC(VecAssemblyBegin(v));EONSIM_PETSC(VecAssemblyEnd(v));}
 -    double norm=0,dense=0,fd=0;EONSIM_PETSC(VecNorm(action.get(),NORM_2,&norm));
