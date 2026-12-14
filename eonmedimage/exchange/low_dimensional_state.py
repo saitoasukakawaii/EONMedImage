@@ -372,3 +372,61 @@ class LowChart:
                 "terminal_adjacent_cells_unchanged":True,"valves":derived["valves"],
                 "valve_active_set_changed":any(derived["valves"][k]["open"]!=original["valves"][k]["open"] for k in original["valves"])}
         return report,fields
+
+
+BASIS_DIAGNOSTICS = ("basis_orthogonality_frobenius", "inventory_tangent_residual_m3")
+
+
+def compare_chart_report(archived, fresh):
+    """Exact replay except representation-dependent SVD basis diagnostics.
+
+    The two excluded scalars are independently checked against the
+    corresponding stored/recomputed basis by verify_basis_replay.
+    Every other identity, physical value and active-set decision is exact.
+    """
+    def visit(a, b, path):
+        if type(a) is not type(b):
+            raise ValueError("chart report type mismatch: "+path)
+        if isinstance(b, dict):
+            if set(a) != set(b):
+                raise ValueError("chart report keys mismatch: "+path)
+            for k in b:
+                if path in ("report.stages.source", "report.stages.continued") and k in BASIS_DIAGNOSTICS:
+                    continue
+                visit(a[k], b[k], path+"."+k)
+        elif isinstance(b, list):
+            if len(a) != len(b):
+                raise ValueError("chart report length mismatch: "+path)
+            for i, (x, y) in enumerate(zip(a, b)):
+                visit(x, y, path+"["+str(i)+"]")
+        elif a != b:
+            raise ValueError("chart report value mismatch: "+path)
+    visit(archived, fresh, "report")
+
+
+def verify_basis_replay(archived, fresh, gradient, archived_stage, fresh_stage):
+    """Compare the tangent subspace, not the choice of orthonormal basis."""
+    a, b, g = (np.asarray(x, float) for x in (archived, fresh, gradient))
+    if (g.ndim != 1 or len(g)<2 or a.shape != (len(g), len(g)-1)
+            or b.shape != a.shape or not all(np.isfinite(x).all() for x in (a,b,g))):
+        raise ValueError("invalid tangent basis operands")
+    norm_g = float(np.linalg.norm(g))
+    if not math.isfinite(norm_g) or norm_g <= 0:
+        raise ValueError("invalid inventory gradient")
+    # Different BLAS kernels or basis orientations can change these
+    # near-zero diagnostic norms. Validate against independently
+    # recomputed invariants and explicitly bounded roundoff instead.
+    slack = 64*np.finfo(float).eps*math.sqrt(len(g))
+    for z, stage in ((a, archived_stage), (b, fresh_stage)):
+        orth = float(np.linalg.norm(z.T@z-np.eye(z.shape[1])))
+        tangent = float(np.linalg.norm(g@z))
+        for key, actual, limit, budget in (
+                (BASIS_DIAGNOSTICS[0], orth, 1e-10, slack),
+                (BASIS_DIAGNOSTICS[1], tangent, 1e-12*norm_g, slack*norm_g)):
+            recorded = stage[key]
+            if (type(recorded) not in (int,float) or not math.isfinite(recorded)
+                    or not math.isfinite(actual) or not 0 <= recorded <= limit
+                    or actual > limit or abs(recorded-actual) > budget):
+                raise ValueError("basis diagnostic inconsistent: "+key)
+    if np.linalg.norm(a-b@(b.T@a))>1e-10:
+        raise ValueError("stored chart basis differs from independently derived subspace")

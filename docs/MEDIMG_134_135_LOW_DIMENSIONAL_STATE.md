@@ -95,3 +95,19 @@ baseline kink, a switch crossed only by the full probe, and zero
 storage direction. This is a detached fixed-time 0D algebraic diagnostic;
 it is not a native restart, historical quadrature derivative, 1D cache
 recovery, coupled return operator, or Floquet qualification.
+
+
+## Cross-run retained chart verification
+
+The native 1D fork workflow initially built successfully but stopped
+at exact JSON report equality when replaying the previously verified
+chart on another runner (run 49210447895). Basis diagnostics near zero
+are representation-dependent. Recompute the orthonormality and
+inventory-nullspace residual for *each* stored and freshly derived
+basis, validate both against explicit invariant bounds and a
+roundoff-scaled diagnostic budget, and compare the subspace projector.
+All other report fields, source identities, physical operands, valve
+decisions and candidate arrays still require exact replay. A remaining
+mismatch reports the exact JSON path or operand name; no physical
+acceptance tolerance is weakened. Passing the native CI is still
+required to confirm that this resolves the original failure.
