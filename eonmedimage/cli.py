@@ -44,6 +44,7 @@ def main(argv=None):
     a=sub.add_parser('pcmri-unwrap'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('anatomy-seeded'); a.add_argument('cta'); a.add_argument('envelope'); a.add_argument('seeds'); a.add_argument('output')
     a=sub.add_parser('tear-candidates'); a.add_argument('true_lumen'); a.add_argument('false_lumen'); a.add_argument('output'); a.add_argument('--path')
+    a=sub.add_parser('section-profile'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('wall-normal'); a.add_argument('inner'); a.add_argument('outer'); a.add_argument('output'); a.add_argument('--max-ray-mm',type=float,default=15.)
     a=sub.add_parser('velocity-dicom'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('map-boundary'); a.add_argument('meshdir'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
@@ -54,6 +55,10 @@ def main(argv=None):
     args=p.parse_args(argv)
     try:
         c=args.command
+        if c=='section-profile':
+            from .vascular.section_profile import measure_spec
+            report=measure_spec(args.spec,args.output)
+            print(json.dumps({'stations':len(report['stations']),'valid_stations':sum(x['status']=='ok' for x in report['stations'])})); return 0
         if c=='dicom-list': print(json.dumps(list_series(args.directory),indent=2)); return 0
         if c=='dicom-import': write_volume(read_series(args.directory,args.series_uid),args.output); return 0
         if c=='inspect':
