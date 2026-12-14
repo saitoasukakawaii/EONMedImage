@@ -20,7 +20,8 @@ from eonmedimage.exchange.ale_kinematic_projection import (
     accepted_coordinates, cap_flux_audit, velocity_constraints)
 from eonmedimage.exchange.bundle import digest, dump_json
 from eonmedimage.exchange.joint_restart import (
-    audit_inventory, bind_accepted_source, domain_inventory, verify_cap_candidates)
+    audit_inventory, bind_accepted_source, domain_inventory, verify_cap_candidates,
+    verify_legacy_native_1d_receipt)
 from eonmedimage.exchange.low_dimensional_state import outer_payload, one_state, zero_state
 
 SCHEMA = "eonmedimage.retained-joint-restart-candidates"
@@ -31,7 +32,11 @@ SIGNS = ("plus", "minus")
 def native_report(root, receipt, schema, anchor, prior_sha):
     before = _inventory(root)
     report = _json(root/"report.json")
-    if (report != _json(receipt) or report.get("schema") != schema
+    if schema == "eonmedimage.native-1d-interior-fork":
+        verify_legacy_native_1d_receipt(report, receipt.read_text(encoding="utf-8"))
+    elif report != _json(receipt):
+        raise ValueError("native retained fork receipt mismatch: " + schema)
+    if (report.get("schema") != schema
             or report.get("version") != 1
             or report.get("retained_chart_manifest_sha256") != anchor
             or report.get("prior_receipt_sha256") != prior_sha
