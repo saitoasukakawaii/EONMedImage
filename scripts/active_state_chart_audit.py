@@ -97,9 +97,9 @@ def observe(prior):
     if min(v.basis.shape[1],g.basis.shape[1])<1:
         raise ValueError("empty diagnostic kinematic chart")
     xf,xs,_,_,_=chart.coordinates(a,d)
-    # Reproduce previously exercised axial rigid-velocity direction in
-    # independent coordinates and check strict constraints. No new solve.
-    directions={}
+    # Audit raw affine directions separately from their strict chart projections.
+    # Retain both vectors and do not certify a raw direction that fails.
+    directions={};raw_directions=[];projected_directions=[]
     for name,coeff in (("rotation",(1,0,0)),("stretch",(0,1,0)),("shear",(0,0,1))):
         r,e,s=coeff
         def field(p):return np.column_stack((np.zeros(len(p)),e*p[:,1]+(s-r)*p[:,2],(s+r)*p[:,1]-e*p[:,2]))
@@ -110,13 +110,14 @@ def observe(prior):
         # the same velocity alias at the shared nodes.
         I=sorted(chart.shared);w[I]=u[I]
         z=gather_aliases(len(chart.velocity_keys),((chart.fu,u),(chart.sv,w)))
-        zn=float(np.linalg.norm(z))
-        if zn<=0:raise ValueError("empty reviewed velocity direction")
-        z/=zn
-        error=float(np.linalg.norm(v.project(z)-z))
-        directions[name]={"relative_projection_residual":error,
-            "normalized_constraint_residual":float(np.linalg.norm(v.matrix@z))}
-        if error>1e-10:raise ValueError("reviewed direction outside strict kinematic chart")
+        raw,projected,directions[name]=v.audit_direction(z)
+        raw_directions.append(raw);projected_directions.append(projected)
+    raw_directions=np.column_stack(raw_directions)
+    projected_directions=np.column_stack(projected_directions)
+    singular=np.linalg.svd(projected_directions,compute_uv=False)
+    projected_rank=int(np.count_nonzero(singular>1e-10*singular[0]))
+    if projected_rank!=len(directions):
+        raise ValueError("projected reviewed velocity directions are rank deficient")
     # Deterministic nonzero projection of a probe vector, independent of
     # arbitrary rotations within a degenerate SVD nullspace.
     z=g.project(np.cos(np.arange(len(chart.geometry_keys))*.37+1.))
@@ -131,6 +132,8 @@ def observe(prior):
         "joined_nodes":len(chart.points),"fluid_cells":len(chart.fluid),"solid_cells":len(chart.solid),
         "native_newton_rows":native["native_rows"],"pressure_rows_frozen":len(native["pressure_rows"]),
         "velocity":v.report(),"geometry":g.report(),"reviewed_velocity_directions":directions,
+        "projected_velocity_direction_rank":projected_rank,
+        "all_raw_velocity_directions_strict":all(x["raw_strict_chart_member"] for x in directions.values()),
         "fluid_volume_m3":c["fluid_volume_m3"],"geometry_probe":p,"half_geometry_probe":ph,
         "native_checkpoint_modified":False,"full_dae_state_qualified":False,
         "scope":"exact native first-window alias layout; independent kinematic velocity/geometry increments, not equilibrium or periodic map"},
@@ -142,6 +145,8 @@ def observe(prior):
          "solid_velocity_scatter":chart.sv,"mesh_displacement_scatter":chart.md,
          "solid_displacement_scatter":chart.sd,
          "velocity_constraints":v.matrix,"velocity_basis":v.basis,
+         "reviewed_velocity_raw_directions":raw_directions,
+         "reviewed_velocity_projected_directions":projected_directions,
          "geometry_constraints":g.matrix,"geometry_basis":g.basis,
          "geometry_probe_direction":z})
 
