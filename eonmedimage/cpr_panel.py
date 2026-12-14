@@ -1,4 +1,6 @@
 """Local-only CPR preview UI; no upload, no diagnostic interpretation."""
+from zipfile import BadZipFile
+
 import numpy as np
 
 from .vascular.cpr_preview import read_cpr, preview_rgb, pixel_info
@@ -13,7 +15,7 @@ def render(st):
         return
     try:
         meta,data=read_cpr(source)
-    except (ValueError, OSError, TypeError, KeyError, RuntimeError) as exc:
+    except (ValueError, OSError, TypeError, KeyError, RuntimeError, BadZipFile) as exc:
         st.error(f'Invalid CPR archive: {type(exc).__name__}.')
         return
     views,rows,cols=meta['shape']
