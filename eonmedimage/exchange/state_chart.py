@@ -120,6 +120,42 @@ class Nullspace:
         v=_vector(x,self.basis.shape[0])
         return self.basis@(self.basis.T@v)
 
+    def audit_direction(self,x,tol=1e-10):
+        """Separate raw direction membership from the strict projected candidate.
+
+        A nonzero projection is not evidence that the original direction
+        was admissible. Keep both residuals and never relax the constraints.
+        """
+        if not np.isfinite(tol) or not 0<tol<=1e-10:
+            raise ValueError("strict direction tolerance required")
+        raw=_vector(x,self.basis.shape[0])
+        raw_norm=float(np.linalg.norm(raw))
+        if raw_norm<=0 or not np.isfinite(raw_norm):
+            raise ValueError("empty reviewed velocity direction")
+        raw=raw/raw_norm
+        projected=self.project(raw)
+        retained=float(np.linalg.norm(projected))
+        if not np.isfinite(retained) or retained<=tol:
+            raise ValueError("reviewed direction has no usable strict projection")
+        direction=projected/retained
+        error=float(np.linalg.norm(projected-raw))
+        raw_residual=float(np.linalg.norm(self.matrix@raw))
+        strict_residual=float(np.linalg.norm(self.matrix@direction))
+        idempotence=float(np.linalg.norm(self.project(direction)-direction))
+        if not all(np.isfinite(x) for x in (error,raw_residual,strict_residual,idempotence)):
+            raise ValueError("nonfinite direction audit")
+        if strict_residual>tol or idempotence>tol:
+            raise ValueError("projected direction fails strict kinematic constraints")
+        raw_pass=error<=tol and raw_residual<=tol
+        return raw,direction,{"relative_projection_residual":error,
+            "normalized_constraint_residual":raw_residual,
+            "raw_strict_chart_member":raw_pass,
+            "state":"RAW_STRICT_MEMBER" if raw_pass else "RAW_OUTSIDE_STRICT_CHART",
+            "projected_normalized_constraint_residual":strict_residual,
+            "projected_idempotence_residual":idempotence,
+            "retained_projection_norm":retained,
+            "strict_tolerance":tol}
+
     def report(self):
         return {"columns":self.basis.shape[0],"rows":self.matrix.shape[0],
                 "rank":self.rank,"nullity":self.basis.shape[1],"rank_threshold":self.threshold,
