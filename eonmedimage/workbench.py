@@ -7,6 +7,7 @@ from importlib.util import find_spec
 ACTIONS={
  'Seeded CTA anatomy':('anatomy-seeded',('CTA intensity','Reviewed envelope mask','Semantic seed labels','New label file')),
  'Tear contact candidates':('tear-candidates',('True lumen mask','False lumen mask','New candidate JSON')),
+ 'Multiplanar reformat (MPR)':('mpr',('Reviewed MPR specification JSON','New MPR NPZ')),
  'Curved planar reformat (CPR)':('cpr',('Reviewed CPR specification JSON','New CPR NPZ')),
  'Dissection section profile':('section-profile',('Reviewed section profile specification JSON','New section profile JSON')),
  'Normal wall thickness':('wall-normal',('Inner mask','Outer envelope mask','New thickness NPZ')),

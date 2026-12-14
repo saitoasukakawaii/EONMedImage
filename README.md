@@ -99,3 +99,7 @@ Measure explicit true/false lumen and optional flap/thrombus masks on reviewed c
 ## MEDIMG-IMAGING-02: centerline curved planar reformat
 
 Generate multi-angle intensity and reviewed integer-label CPR with explicit non-affine LPS mapping and validity. Use `eonmedimage cpr cpr-spec.json new-cpr.npz`, or generate and inspect locally with the CPR workbench workflows. See [CPR documentation](docs/MEDIMG_IMAGING_02_CPR.md). Research visualization only; no clinical qualification.
+
+## MEDIMG-IMAGING-03: physical multiplanar reformat
+
+Inspect reviewed scalar images and aligned labels using three linked orthogonal or rotated LPS planes. Run `eonmedimage mpr mpr-spec.json new-mpr.npz`, or select Linked MPR viewer in the local workbench. See [MPR documentation](docs/MEDIMG_IMAGING_03_MPR.md). Research visualization only.

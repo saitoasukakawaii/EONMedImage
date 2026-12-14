@@ -44,6 +44,7 @@ def main(argv=None):
     a=sub.add_parser('pcmri-unwrap'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('anatomy-seeded'); a.add_argument('cta'); a.add_argument('envelope'); a.add_argument('seeds'); a.add_argument('output')
     a=sub.add_parser('tear-candidates'); a.add_argument('true_lumen'); a.add_argument('false_lumen'); a.add_argument('output'); a.add_argument('--path')
+    a=sub.add_parser('mpr'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('cpr'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('section-profile'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('wall-normal'); a.add_argument('inner'); a.add_argument('outer'); a.add_argument('output'); a.add_argument('--max-ray-mm',type=float,default=15.)
@@ -56,6 +57,10 @@ def main(argv=None):
     args=p.parse_args(argv)
     try:
         c=args.command
+        if c=='mpr':
+            from .mpr import reformat_spec
+            meta=reformat_spec(args.spec,args.output)
+            print(json.dumps({'shape':meta['shape'],'valid_pixels':meta['valid_pixels']})); return 0
         if c=='cpr':
             from .vascular.cpr import reformat_spec
             meta=reformat_spec(args.spec,args.output)
