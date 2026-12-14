@@ -77,6 +77,7 @@ def test_bind_partition_checkpoint_and_phase_observations(tmp_path,monkeypatch):
         seed._bind_final(archive,work,last,{"global_nodes":4,"ranks":1},f,512,rel)
 
 
+@pytest.mark.skipif(sys.platform=="win32",reason="native journal lock requires POSIX")
 def test_seal_exact_selected_files_and_reject_tampering(tmp_path,monkeypatch):
     import active_evidence_review as evidence
     archive=tmp_path/"archive";archive.mkdir()
@@ -101,6 +102,7 @@ def test_seal_exact_selected_files_and_reject_tampering(tmp_path,monkeypatch):
         seed.verify_seed(dest,result["seed_manifest_sha256"])
 
 
+@pytest.mark.skipif(sys.platform=="win32",reason="native journal lock requires POSIX")
 def test_byte_budget_and_no_unsafe_destinations(tmp_path,monkeypatch):
     archive=tmp_path/"archive";archive.mkdir()
     (archive/"manifest.json").write_text("{}")
