@@ -29,7 +29,7 @@ def test_streamlit_workbench_runtime():
     import eonmedimage.workbench as workbench
     a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py'))).run()
     assert not a.exception and len(a.selectbox)==1
-    assert set(a.selectbox[0].options)==set(ACTIONS)|{'AI orthogonal slice editor', 'CPR preview', 'Linked MPR viewer'}
+    assert set(a.selectbox[0].options)==set(ACTIONS)|{'AI orthogonal slice editor', 'CPR preview', 'Linked MPR viewer', 'Local segmentation editor'}
     a.selectbox[0].set_value('Prepare 3D FSI').run()
     assert len(a.text_input)==3 and not a.exception
     a.button[0].click().run()
@@ -71,3 +71,48 @@ def test_streamlit_mpr_review_and_linked_views(tmp_path):
     assert len(a.selectbox)==2 and list(a.selectbox[1].options)==['axial','coronal','sagittal']
     a.number_input(key='mpr_width').set_value(1.).run()
     assert not a.exception and not a.error and a.slider[0].max==2
+
+
+@pytest.mark.skipif(os.environ.get('EONMEDIMAGE_GUI')!='1',reason='requires Streamlit runtime')
+def test_streamlit_local_label_session(tmp_path):
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    import eonmedimage.workbench as workbench
+    from eonmedimage.core.image import ImageVolume
+    from eonmedimage.io.volume import write_volume
+    labels=tmp_path/'labels.npz'; image=tmp_path/'image.npz'
+    write_volume(ImageVolume(np.zeros((5,5,5),np.uint8),kind='label'),labels)
+    write_volume(ImageVolume(np.zeros((5,5,5),float)),image)
+    a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py')),
+                        default_timeout=20).run()
+    a.selectbox[0].set_value('Local segmentation editor').run()
+    assert not a.exception and not a.button
+    a.text_input(key='le_source').set_value(str(labels)).run()
+    a.text_input(key='le_image').set_value(str(image)).run()
+    a.checkbox(key='le_review').set_value(True).run()
+    a.button(key='le_load').click().run()
+    assert not a.exception and not a.error
+    a.button(key='le_apply').click().run()
+    assert not a.exception and not a.error
+    assert a.session_state['medimg_label_session'][2].can_undo
+    a.button(key='le_undo').click().run()
+    assert not a.exception and not a.error
+    assert a.session_state['medimg_label_session'][2].can_redo
+    a.button(key='le_redo').click().run()
+    assert not a.exception and not a.error
+    p=tmp_path/'proposal.npz'
+    a.text_input(key='le_output').set_value(str(p)).run()
+    a.button(key='le_save').click().run()
+    assert not a.exception and not a.error and p.is_file()
+    from eonmedimage.label_editor import verify_files
+    assert verify_files(labels,p)['net_changed_voxels']==7
+    a.checkbox(key='le_review').set_value(False).run()
+    assert not a.exception and not a.button
+    a.checkbox(key='le_review').set_value(True).run()
+    a.text_input(key='le_restore').set_value(str(p)).run()
+    a.button(key='le_resume').click().run()
+    assert not a.exception and not a.error
+    assert a.session_state['medimg_label_session'][2].report()['net_changed_voxels']==7
+    a.button(key='le_undo').click().run()
+    assert not a.exception and not a.error
+    assert a.session_state['medimg_label_session'][2].report()['net_changed_voxels']==0

@@ -8,6 +8,7 @@ ACTIONS={
  'Seeded CTA anatomy':('anatomy-seeded',('CTA intensity','Reviewed envelope mask','Semantic seed labels','New label file')),
  'Reviewed tear morphometry':('tear-morphometry',('Reviewed tear specification JSON','New tear morphometry JSON')),
  'Tear contact candidates':('tear-candidates',('True lumen mask','False lumen mask','New candidate JSON')),
+ 'Verify segmentation edit proposal':('label-edit-verify',('Original label volume','Unreviewed proposal NPZ')),
  'Multiplanar reformat (MPR)':('mpr',('Reviewed MPR specification JSON','New MPR NPZ')),
  'Curved planar reformat (CPR)':('cpr',('Reviewed CPR specification JSON','New CPR NPZ')),
  'Longitudinal dissection profile':('longitudinal-profile',('Reviewed longitudinal specification JSON','New longitudinal profile JSON')),

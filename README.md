@@ -111,3 +111,7 @@ Measure explicitly labelled tear volumes, physical TL/FL contact interfaces, geo
 ## MEDIMG-IMAGING-05: longitudinal dissection morphometry
 
 Subdivide reviewed centerlines with bounded physical spacing, summarize eligible true/false lumen sections without bridging invalid gaps, and optionally screen area reduction relative to explicitly reviewed reference intervals. Run `eonmedimage longitudinal-profile local-spec.json new-profile.json` or select Longitudinal dissection profile in the local workbench. See [longitudinal profile documentation](docs/MEDIMG_IMAGING_05_LONGITUDINAL.md). Research geometry only; no clinical stenosis grading.
+
+## MEDIMG-IMAGING-06: local segmentation editor
+
+Open Local segmentation editor in the workbench for bounded guarded LPS brushes, linked MPR preview, sparse undo/redo, and independently replayable unreviewed proposals. See [label editor documentation](docs/MEDIMG_IMAGING_06_EDITOR.md). The AI evidence-review workflow remains separate. Research use only.
