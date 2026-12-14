@@ -32,10 +32,18 @@ residuals. This Euclidean chart is not an energy norm.
 The independent audit replays the original source action/ledger,
 binds the accepted HDF5 fields to the original node-major map and
 phase sample, compares all active reduced rows, and constructs the
-kinematic chart. It projects the three previously proposed affine
-velocity directions without solving, checks both signs of a
-1e-8 m and half-amplitude geometry direction, records exact current
-volume changes and determinant ratios, and preserves the original bytes.
+kinematic chart. It audits the three previously proposed affine
+velocity directions without solving, retaining both the raw and normalized
+projected vectors. Raw membership requires both the constraint residual
+and projection error to be at most 1e-10; a failed raw direction is
+explicitly recorded as RAW_OUTSIDE_STRICT_CHART, never certified by
+the success of its projection. The projected directions must independently
+satisfy the original 1e-10 constraint and projector residual gates and
+retain rank three. This diagnostic does not qualify the previously
+exercised native perturbation as a strict chart direction.
+The audit checks both signs of a 1e-8 m and half-amplitude geometry
+direction, records exact current volume changes and determinant ratios,
+and preserves the original bytes.
 A zero first variation is NOT exact finite volume conservation.
 The NPZ stores semantic coordinates, scatter maps, constraint
 matrices, nullspace bases and one illustrative geometry direction.
