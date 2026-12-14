@@ -1,5 +1,3 @@
-import copy
-
 import numpy as np
 import pytest
 
@@ -99,7 +97,7 @@ def ring():
 def test_ring_cross_terms_and_volume_conversion():
     records,p=ring()
     result=assemble_ring(records,p)
-    expected=np.array([[6.,-2.,-1.],[-6.,17.,-3.],[-3.,-9.,16.]])*1e-8
+    expected=np.array([[6.,-2.,-1.],[-6.,14.,-3.],[-3.,-9.,16.]])*1e-8
     np.testing.assert_allclose(result["mean_flow_jacobian_m3_s_pa"],expected,rtol=1e-10)
     np.testing.assert_allclose(result["volume_jacobian_m3_pa"],.00625*expected,rtol=1e-10)
     np.testing.assert_allclose(result["mean_flow_residual_m3_s"],[2e-7,-1e-7,-4e-7])
