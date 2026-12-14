@@ -21,8 +21,11 @@ normalize each combined row. Eliminate the numerical velocity range
 with the thin SVD of its scaled block A: the necessary wall constraint
 is (I - U_r U_r^T) G_scaled z = 0. Add the volume gradient and exclude
 the two transverse translation directions. Project the previous wall
-seed onto this restricted wall space. Rank ambiguity and an empty
-projection are not accepted as usable directions. Independently
+seed onto this restricted wall space. An ambiguous velocity rank is recorded as a fail-closed outcome. For
+an ambiguous wall rank, the rank interval is retained and all modes in
+the existing ambiguity band are additionally excluded from a conservative
+trial subspace; no resolved wall rank or nullity is asserted. An empty
+projection is not accepted as a usable direction. Independently
 recheck the linear residual and report retained seed fraction.
 
 The first-order result is only a screen. At both signs and both
@@ -49,3 +52,18 @@ This is the first-order and strict finite-screening precursor of
 136E-03, not a nonlinear joint geometry/velocity solver. If finite
 recovery remains impossible, a bounded nonlinear constrained
 correction with independent physical validation is still required.
+
+
+## Retained-case rank ambiguity
+
+The original retained run 49226165016 passed the four manufactured
+regressions, then stopped at the wall SVD rank gate. The conservative
+screen keeps the original cutoff and decade-wide ambiguity band.
+It eliminates every wall singular direction at or above the lower
+edge of that band, not merely those above the nominal cutoff. It
+publishes the rank interval, spectrum and conservative nullity separately.
+An ambiguous velocity range is not eliminated. Both the full linear
+residual and the original finite geometry/velocity gates remain
+mandatory. New regression cases exercise ambiguous wall and velocity
+ranks and an empty conservative trial subspace. A passed workflow
+without positive finite arms is still negative physical evidence.
