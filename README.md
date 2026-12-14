@@ -103,3 +103,7 @@ Generate multi-angle intensity and reviewed integer-label CPR with explicit non-
 ## MEDIMG-IMAGING-03: physical multiplanar reformat
 
 Inspect reviewed scalar images and aligned labels using three linked orthogonal or rotated LPS planes. Run `eonmedimage mpr mpr-spec.json new-mpr.npz`, or select Linked MPR viewer in the local workbench. See [MPR documentation](docs/MEDIMG_IMAGING_03_MPR.md). Research visualization only.
+
+## MEDIMG-IMAGING-04: reviewed tear morphometry
+
+Measure explicitly labelled tear volumes, physical TL/FL contact interfaces, geometric direction and optional reviewed planar polygon area with LPS centerline localization. Run `eonmedimage tear-morphometry local-spec.json new-report.json` or select Reviewed tear morphometry in the local workbench. See [tear morphometry documentation](docs/MEDIMG_IMAGING_04_TEAR.md). Research geometry only; no automatic tear diagnosis or flow interpretation.

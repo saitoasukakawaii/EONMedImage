@@ -43,6 +43,7 @@ def main(argv=None):
     a=sub.add_parser('flow-plane'); a.add_argument('flow'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('pcmri-unwrap'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('anatomy-seeded'); a.add_argument('cta'); a.add_argument('envelope'); a.add_argument('seeds'); a.add_argument('output')
+    a=sub.add_parser('tear-morphometry'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('tear-candidates'); a.add_argument('true_lumen'); a.add_argument('false_lumen'); a.add_argument('output'); a.add_argument('--path')
     a=sub.add_parser('mpr'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('cpr'); a.add_argument('spec'); a.add_argument('output')
@@ -166,6 +167,10 @@ def main(argv=None):
             from .vascular.multilabel import seeded_anatomy
             labels,report=seeded_anatomy(read_volume(args.cta),read_volume(args.envelope,'mask'),read_volume(args.seeds,'label'))
             write_volume(labels,args.output); print(json.dumps(report,indent=2)); return 0
+        if c=='tear-morphometry':
+            from .vascular.tear_morphometry import measure_spec
+            report=measure_spec(args.spec,args.output)
+            print(json.dumps({'tears':len(report['tears']),'complete':sum(x['status']=='ok' for x in report['tears'])})); return 0
         if c=='tear-candidates':
             from .vascular.tear_candidates import contact_candidates
             from .vascular.paths import VesselPath
