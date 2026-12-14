@@ -8,7 +8,7 @@ from eonmedimage.exchange.bundle import digest,dump_json
 from eonmedimage.io.volume import read_volume
 
 
-def test_actual_disk_votes_preserve_abstentions_and_originals(tmp_path):
+def test_actual_disk_votes_preserve_abstentions_and_originals(tmp_path,monkeypatch):
     image=ImageVolume(np.arange(64,dtype=np.float32).reshape(4,4,4),Spatial(spacing=[1.,2.,3.]))
     a=np.zeros(image.shape,np.uint8); a[1,1,1]=1; a[2,2,2]=2
     b=a.copy(); b[2,2,2]=1
@@ -28,6 +28,17 @@ def test_actual_disk_votes_preserve_abstentions_and_originals(tmp_path):
     assert pred.data[1,1,1]==1 and pred.data[2,2,2]==0 and mask.data[2,2,2]
     assert le.verify(spec,root,r["receipt_sha256"])==r
     assert all(digest(le.Path(v["evidence"])/"manifest.json")==v["sha256"] for v in models)
+    assert not list(tmp_path.glob(".vote-*"))
+    original_check=le.check_evidence
+    def fail_second(root):
+        if root.name=="m1":
+            raise ValueError("injected second-model failure")
+        return original_check(root)
+    monkeypatch.setattr(le,"check_evidence",fail_second)
+    with pytest.raises(ValueError,match="injected second-model failure"):
+        le.run(spec,tmp_path/"failed")
+    assert not list(tmp_path.glob(".vote-*"))
+    assert not (tmp_path/"failed").exists()
 
 
 def test_native_chain_reuses_completed_stages(tmp_path,monkeypatch):
