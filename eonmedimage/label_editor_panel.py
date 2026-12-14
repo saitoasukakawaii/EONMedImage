@@ -21,14 +21,26 @@ def render(st):
         st.session_state.pop(key,None)
         return
     identity=(source,image_path,allowed,budget)
-    if st.button("Load new edit session",key="le_load"):
+    restore=st.text_input("Existing unreviewed proposal NPZ (optional resume)",key="le_restore")
+    load=st.button("Load new edit session",key="le_load")
+    resume=st.button("Resume verified proposal",key="le_resume",disabled=not bool(restore))
+    if load or resume:
         try:
             labels=read_volume(source,"label")
             image=read_volume(image_path)
             if (image.data.size>MAX_VOXELS or image.shape!=labels.shape
                     or not image.spatial.same(labels.spatial)):
                 raise ValueError("aligned bounded intensity and label volumes required")
-            session=LabelSession(labels,[int(x) for x in allowed.split()],max_edits=budget)
+            allowed_ids=[int(x) for x in allowed.split()]
+            if resume:
+                session=verify_proposal(labels,restore)
+                receipt=session.report()
+                if receipt["allowed_labels"]!=[str(x) for x in sorted(set(allowed_ids))] or receipt["max_edits"]!=budget:
+                    raise ValueError("resume policy differs from the saved proposal")
+                if len(set(allowed_ids))!=len(allowed_ids):
+                    raise ValueError("duplicate allowed labels")
+            else:
+                session=LabelSession(labels,allowed_ids,max_edits=budget)
             st.session_state[key]=(identity,image,session)
         except (ValueError,OSError,TypeError,RuntimeError,KeyError,OverflowError) as exc:
             st.session_state.pop(key,None)

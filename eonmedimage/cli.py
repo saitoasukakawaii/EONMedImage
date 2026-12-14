@@ -45,6 +45,7 @@ def main(argv=None):
     a=sub.add_parser('anatomy-seeded'); a.add_argument('cta'); a.add_argument('envelope'); a.add_argument('seeds'); a.add_argument('output')
     a=sub.add_parser('tear-morphometry'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('tear-candidates'); a.add_argument('true_lumen'); a.add_argument('false_lumen'); a.add_argument('output'); a.add_argument('--path')
+    a=sub.add_parser('label-edit-verify'); a.add_argument('source'); a.add_argument('proposal')
     a=sub.add_parser('mpr'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('cpr'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('longitudinal-profile'); a.add_argument('spec'); a.add_argument('output')
@@ -59,6 +60,9 @@ def main(argv=None):
     args=p.parse_args(argv)
     try:
         c=args.command
+        if c=='label-edit-verify':
+            from .label_editor import verify_files
+            print(json.dumps(verify_files(args.source,args.proposal),indent=2,allow_nan=False)); return 0
         if c=='mpr':
             from .mpr import reformat_spec
             meta=reformat_spec(args.spec,args.output)

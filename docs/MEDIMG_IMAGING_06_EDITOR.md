@@ -27,7 +27,10 @@ events in the receipt. The edit budget counts all accepted brush operations,
 even undone ones. Failed operations do not alter the session. Switching the
 source or edit policy requires loading a new session; removing permission
 clears the session. State is local to the Streamlit session, not automatically
-persisted or recovered after a server restart.
+persisted. To resume a saved proposal, use the same original labels and edit
+policy, enter the proposal path and choose Resume verified proposal. Successful
+replay restores the undo and redo stacks exactly. Unsaved work cannot be
+recovered after a restart.
 
 Save to a new NPZ file. The file contains native data, spatial metadata, and
 an edit receipt. Original files are not overwritten. A zero-net-change
@@ -37,6 +40,10 @@ counts. The editor replays all successful events against the original and
 checks output data. This checks reproducibility, not anatomy or identity of
 the human reviewer. It is not a signed or tamper-proof audit log; retain the
 receipt and input hashes in independent controlled storage if needed.
+
+For headless verification use `eonmedimage label-edit-verify original.npz proposal.npz`,
+or select Verify segmentation edit proposal in the workbench. It prints the
+verified receipt; it never upgrades the proposal to reviewed status.
 
 Python APIs: LabelSession, replay, save_proposal, verify_proposal and
 verify_files in eonmedimage.label_editor. Proposals may be read by the existing

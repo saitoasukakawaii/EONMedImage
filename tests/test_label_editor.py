@@ -120,3 +120,38 @@ def test_receipt_is_detached_and_source_geometry_pinned():
     assert s.report()!=report
     different=ImageVolume(original.data,Spatial(),"label")
     with pytest.raises(ValueError): replay(different,s.report())
+
+
+def test_returned_event_cannot_mutate_audit_and_resume_keeps_redo(tmp_path):
+    original=source()
+    c=original.spatial.world([3,3,3]).tolist()
+    s=LabelSession(original,[0,1,2,3])
+    event=s.brush(c,1.,0,1)
+    event["center_lps_mm"][0]=0
+    assert s.report()["events"][0]["center_lps_mm"]==c
+    s.brush(c,1.,1,3)
+    s.undo()
+    p=tmp_path/"resume.npz"
+    save_proposal(s,p)
+    restored=verify_proposal(original,p)
+    assert restored.can_redo and restored.report()==s.report()
+    restored.redo()
+    s.redo()
+    assert restored.report()==s.report()
+
+
+def test_cli_verify_proposal(tmp_path,capsys):
+    import json
+    from eonmedimage.io.volume import write_volume
+    from eonmedimage.cli import main
+    from eonmedimage.workbench import command
+    original=source()
+    src=tmp_path/"labels.npz"; p=tmp_path/"proposal.npz"
+    write_volume(original,src)
+    s=LabelSession(original,[0,1,2])
+    s.brush(original.spatial.world([3,3,3]).tolist(),1.,0,1)
+    save_proposal(s,p)
+    args=command("Verify segmentation edit proposal",[str(src),str(p)])
+    assert args[1:4]==["-m","eonmedimage","label-edit-verify"]
+    assert main(args[3:])==0
+    assert json.loads(capsys.readouterr().out)==s.report()

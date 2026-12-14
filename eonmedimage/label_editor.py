@@ -127,7 +127,7 @@ class LabelSession:
         self._redo.clear()
         self._edited+=count
         self._events.append(event)
-        return dict(event)
+        return json.loads(json.dumps(event,allow_nan=False))
 
     def undo(self):
         self._room()
@@ -211,9 +211,18 @@ def save_proposal(session, path):
         raise ValueError("new NPZ proposal required")
     vol = session.volume()
     # A single file avoids split-output identity problems. No source overwrite.
-    with out.open("xb") as f:
-        np.savez_compressed(f,data=vol.data,spatial=json.dumps(vol.spatial.to_dict()),
-                            receipt=json.dumps(report,sort_keys=True,allow_nan=False))
+    # Exclusive creation prevents overwriting; remove only our incomplete file
+    # if compression or the local write fails.
+    created=False
+    try:
+        with out.open("xb") as f:
+            created=True
+            np.savez_compressed(f,data=vol.data,spatial=json.dumps(vol.spatial.to_dict()),
+                                receipt=json.dumps(report,sort_keys=True,allow_nan=False))
+    except (OSError,ValueError,RuntimeError):
+        if created:
+            out.unlink(missing_ok=True)
+        raise
     return report
 
 
@@ -237,7 +246,12 @@ def verify_proposal(labels, path):
                 or spatial.shape!=() or spatial.dtype.kind!="U"
                 or data.shape!=labels.shape or data.dtype!=labels.data.dtype):
             raise ValueError("invalid proposal payload")
-        report=json.loads(raw.item())
+        def unique(items):
+            out=dict(items)
+            if len(out)!=len(items):
+                raise ValueError("duplicate proposal receipt key")
+            return out
+        report=json.loads(raw.item(),object_pairs_hook=unique)
         result=ImageVolume(data,Spatial.from_dict(json.loads(spatial.item())),"label")
     session=replay(labels,report)
     if fingerprint(result)!=report["result_sha256"] or not report["net_changed_voxels"]:

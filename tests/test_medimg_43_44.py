@@ -93,9 +93,11 @@ def test_streamlit_local_label_session(tmp_path):
     a.button(key='le_load').click().run()
     assert not a.exception and not a.error
     a.button(key='le_apply').click().run()
-    assert not a.exception and not a.error and not a.button(key='le_undo').disabled
+    assert not a.exception and not a.error
+    assert a.session_state['medimg_label_session'][2].can_undo
     a.button(key='le_undo').click().run()
-    assert not a.exception and not a.error and not a.button(key='le_redo').disabled
+    assert not a.exception and not a.error
+    assert a.session_state['medimg_label_session'][2].can_redo
     a.button(key='le_redo').click().run()
     assert not a.exception and not a.error
     p=tmp_path/'proposal.npz'
@@ -106,3 +108,11 @@ def test_streamlit_local_label_session(tmp_path):
     assert verify_files(labels,p)['net_changed_voxels']==7
     a.checkbox(key='le_review').set_value(False).run()
     assert not a.exception and not a.button
+    a.checkbox(key='le_review').set_value(True).run()
+    a.text_input(key='le_restore').set_value(str(p)).run()
+    a.button(key='le_resume').click().run()
+    assert not a.exception and not a.error
+    assert a.session_state['medimg_label_session'][2].report()['net_changed_voxels']==7
+    a.button(key='le_undo').click().run()
+    assert not a.exception and not a.error
+    assert a.session_state['medimg_label_session'][2].report()['net_changed_voxels']==0
