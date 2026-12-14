@@ -1,0 +1,21 @@
+name: AI development mesh Pareto
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/development_mesh_pareto.py'
+      - 'tests/test_ai_development_mesh_pareto.py'
+      - '.github/workflows/ai-development-mesh-pareto.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pareto-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_development_mesh_pareto.py
