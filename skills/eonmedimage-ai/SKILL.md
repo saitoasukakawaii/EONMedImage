@@ -152,3 +152,8 @@ See docs/AI_RESEARCH_CANDIDATE.md. Require matched image-only prompts,
 existing independently verified results, actual GPU evidence and
 model-linked ONNX/FSI receipts. Missing data remains a blocker;
 never publish a release or authorize medical use through this audit.
+
+## HPC pipeline v2
+See docs/AI_HPC_PIPELINE.md. Require a frozen shared workspace and
+approved rank layout. Preserve complete epochs; do not claim GPU
+speedup from CPU regression or silently migrate v1 checkpoints.
