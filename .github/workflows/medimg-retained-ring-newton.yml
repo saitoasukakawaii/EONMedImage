@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'eonmedimage/exchange/window_ring_newton.py'
+      - 'eonmedimage/exchange/ring_restart_receipt.py'
+      - 'tests/test_medimg_ring_restart_receipt.py'
       - 'scripts/active_retained_ring_jacobian.py'
       - 'scripts/active_native_ring_newton.py'
       - 'scripts/active_ring_continuation.py'
@@ -36,8 +38,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install '.[test]'
-      - run: python -m compileall -q eonmedimage/exchange/window_ring_newton.py scripts/active_retained_ring_jacobian.py scripts/active_native_ring_newton.py scripts/active_ring_continuation.py
-      - run: python -m pytest -q tests/test_medimg_window_ring_newton.py tests/test_medimg_finite_window_pressure_jacobian.py
+      - run: python -m compileall -q eonmedimage/exchange/window_ring_newton.py eonmedimage/exchange/ring_restart_receipt.py scripts/active_retained_ring_jacobian.py scripts/active_native_ring_newton.py scripts/active_ring_continuation.py
+      - run: python -m pytest -q tests/test_medimg_window_ring_newton.py tests/test_medimg_ring_restart_receipt.py tests/test_medimg_finite_window_pressure_jacobian.py
   native-qualification:
     # No unreviewed or queued 04J run may be used as a native producer.
     # Pin the reviewed anchor in PR CI after #99 succeeds; until then
@@ -183,12 +185,12 @@ jobs:
           sha256sum build-native-ring/medimg-native-* > native-build.sha256
           export PETSC_OPTIONS="-fsi_matrix_free"
           assembly="$(jq -er .manifest_sha256 ring-assembly.json)"
-          "$MEDIMG_PYTHON" scripts/active_native_ring_newton.py prior-evidence ring-assembly \
+          env -u LD_LIBRARY_PATH MEDIMG_NATIVE_LD_LIBRARY_PATH="$CONDA_PREFIX/lib" "$MEDIMG_PYTHON" scripts/active_native_ring_newton.py prior-evidence ring-assembly \
             build-native-ring/medimg-native-0d-pressure-response build-native-ring/medimg-native-1d-pressure-response \
             build-native-ring/medimg-native-ring-candidate ring-newton \
             --assembly-manifest "$assembly" --mpiexec "$CONDA_PREFIX/bin/mpiexec" | tee ring-newton.json
           newton="$(jq -er .manifest_sha256 ring-newton.json)"
-          "$MEDIMG_PYTHON" scripts/active_ring_continuation.py prior-evidence ring-newton \
+          env -u LD_LIBRARY_PATH MEDIMG_NATIVE_LD_LIBRARY_PATH="$CONDA_PREFIX/lib" "$MEDIMG_PYTHON" scripts/active_ring_continuation.py prior-evidence ring-newton \
             build-native-ring/medimg-native-active-multiscale ring-continuation \
             --newton-manifest "$newton" --mpiexec "$CONDA_PREFIX/bin/mpiexec" | tee ring-continuation.json
       - uses: actions/upload-artifact@v4
