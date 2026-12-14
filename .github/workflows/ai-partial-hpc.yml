@@ -1,0 +1,26 @@
+name: AI partial mmap AMP DDP
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/partial_hpc.py'
+      - 'eonmedimage/ai_pipeline/partial_cache.py'
+      - 'tests/test_ai_partial_hpc.py'
+      - '.github/workflows/ai-partial-hpc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hpc-cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_partial_hpc.py
