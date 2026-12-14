@@ -1,0 +1,198 @@
+diff --git a/src/physics/fsi/assembly.hpp b/src/physics/fsi/assembly.hpp
+--- a/src/physics/fsi/assembly.hpp
++++ b/src/physics/fsi/assembly.hpp
+@@ -17,5 +17,5 @@
+     PetscBool action_simd=PETSC_FALSE,action_overlap=PETSC_FALSE,overlap=PETSC_FALSE;
+     PetscBool assembly_report=PETSC_FALSE,step_timing=PETSC_FALSE,verify_projection_action=PETSC_FALSE;
+-    PetscInt threads=1,power_audit_step=0,weak_form_step=0;
++    PetscInt threads=1,power_audit_step=0,weak_form_step=0,axial_action_step=0;
+     std::string weak_form_prefix;
+     bool pcd=false;
+@@ -104,5 +104,6 @@
+     /// Verification-only collective on a solved projected state: exact global
+     /// action versus assembled element tangents and an independent central residual difference.
+-    std::array<double,3> verify_projected_action(MPI_Comm,const std::vector<double>& x,const std::string& field);
++    std::array<double,3> verify_projected_action(MPI_Comm,const std::vector<double>& x,const std::string& field,
++        const std::string& evidence_prefix={});
+ };
+ extern template struct FsiStepAssembly<false>;
+diff --git a/src/physics/fsi/assembly_workspace.cpp b/src/physics/fsi/assembly_workspace.cpp
+--- a/src/physics/fsi/assembly_workspace.cpp
++++ b/src/physics/fsi/assembly_workspace.cpp
+@@ -37,5 +37,6 @@
+         o.action_overlap=o.overlap;
+         EONSIM_PETSC(PetscOptionsGetBool(nullptr,nullptr,"-fsi_matrix_free_overlap",&o.action_overlap,&action_overlap_set));
+-        EONSIM_PETSC(PetscOptionsGetInt(nullptr,nullptr,"-fsi_power_audit_step",&o.power_audit_step,nullptr));
++        EONSIM_PETSC(PetscOptionsGetInt(nullptr,nullptr,"-fsi_power_audit_step",&o.power_audit_step,nullptr));
++        EONSIM_PETSC(PetscOptionsGetInt(nullptr,nullptr,"-fsi_axial_action_step",&o.axial_action_step,nullptr));
+         EONSIM_PETSC(PetscOptionsGetInt(nullptr,nullptr,"-fsi_weak_form_step",&o.weak_form_step,nullptr));
+         if(o.weak_form_step) {
+@@ -81,5 +82,5 @@
+         o.finite_difference,o.coo,o.residual_coo,o.assembly_report,o.step_timing,o.overlap,
+         o.matrix_free,o.reduced_pc,o.partial_assembly,o.action_simd,o.action_overlap,action_overlap_set,
+-        o.verify_projection_action,o.power_audit_step,o.weak_form_step,o.threads,static_cast<int>(o.batch_failure),
++        o.verify_projection_action,o.power_audit_step,o.weak_form_step,o.axial_action_step,o.threads,static_cast<int>(o.batch_failure),
+         o.pcd,snes_mf,snes_mf_operator,mesh.reference_projection,f.elastic,config.inspect,
+         static_cast<int>(config.time_integration.scheme),!config.restart.empty(),!config.checkpoint.empty(),
+@@ -120,5 +121,9 @@
+     if(o.power_audit_step&&(!f.elastic||mesh.reference_projection))
+         throw std::runtime_error("Signed interface power audit requires conforming elastic FSI");
+-    if(o.verify_projection_action&&(!o.matrix_free||!mesh.reference_projection))
++    if(o.axial_action_step<0||(o.axial_action_step&&(!o.matrix_free||!f.elastic||mesh.reference_projection||
++        !f.external_window||f.domains.solid_mesh.empty()||!f.domains.rcr_outlets.empty()||
++        f.inlet||f.inlet_flow||config.time_integration.scheme!=TimeScheme::backward_euler||config.inspect)))
++        throw std::runtime_error("Axial action audit requires a selected positive step of conforming external elastic BE FSI and exact matrix-free");
++    if(o.verify_projection_action&&(!o.matrix_free||!mesh.reference_projection))
+         throw std::runtime_error("Projected action verification requires projected exact matrix-free FSI");
+     if((o.matrix_free&&o.finite_difference)||(!o.matrix_free&&(o.reduced_pc||o.partial_assembly||o.action_simd||
+diff --git a/src/physics/fsi/assembly.cpp b/src/physics/fsi/assembly.cpp
+--- a/src/physics/fsi/assembly.cpp
++++ b/src/physics/fsi/assembly.cpp
+@@ -5,5 +5,8 @@
+ #include <exception>
+ #include <iostream>
+-#include <cmath>
++#include <cmath>
++#include <fstream>
++#include <iomanip>
++#include <sstream>
+ #ifdef EONSIM_TRACE_JV_ROWS
+ #include <cstdio>
+@@ -596,6 +599,10 @@
+ 
+ template<bool Elastic>
+-std::array<double,3> FsiStepAssembly<Elastic>::verify_projected_action(MPI_Comm comm,const std::vector<double>& x,const std::string& field) {
+-    if(!mesh.reference_projection||!options.matrix_free)throw std::runtime_error("Projected action verification requires reference projection and exact matrix-free mode");
++std::array<double,3> FsiStepAssembly<Elastic>::verify_projected_action(MPI_Comm comm,const std::vector<double>& x,const std::string& field,
++    const std::string& evidence_prefix) {
++    const bool axial=field=="axial_rotation";
++    if(!options.matrix_free||(!axial&&!mesh.reference_projection)||
++       (axial&&(!Elastic||mesh.reference_projection||!f.external_window||!reduced.outlets.empty()||evidence_prefix.empty())))
++        throw std::runtime_error("Unsupported exact action verification scope");
+     const auto& l=reduced.algebra;constexpr double epsilon=1e-6;
+     std::vector<double> direction(x.size()),plus=x,minus=x;
+@@ -603,7 +610,49 @@
+     // A trace direction perturbs structure unknowns and reaches the slave fluid/ALE
+     // only through the same weighted trial map used by Newton.
+-    if(field=="all") {
+-        for(std::size_t i=0;i<x.size();++i)direction[i]=std::sin(.37*(l.local_to_global[i]+1.));
+-    } else {
++    std::ostringstream terms,structure,mapping;
++    if(axial) {
++        // Reference x-axis through the origin: an angular-velocity perturbation
++        // on every independent solid velocity DOF, including the shared trace.
++        // Interior fluid and mesh independent unknowns stay unperturbed.
++        terms<<std::setprecision(17)<<"cell,slot,global_row,weight,r_plus,r_minus,element_jv\n";
++        structure<<std::setprecision(17)<<"global_row,node,component,x,y,z\n";
++        mapping<<std::setprecision(17)<<"node,component,column,test_row,trial_weight\n";
++        std::vector<unsigned char> seen(static_cast<std::size_t>(l.owned),0);
++        int invalid=0,any_invalid=0;
++        for(std::size_t n=0;n<mesh.owned_nodes;++n) {
++            const auto& node=mesh.nodes[n];
++            for(int c=0;c<nc;++c) {
++                const auto m=reduced.slot(Layout::dof(n,c),mesh_dt);
++                mapping<<node.global_id<<','<<c<<','<<m.column<<','<<m.test_row<<','<<m.trial_weight<<'\n';
++            }
++            const double q[3]{0.,-node.position[2],node.position[1]};
++            for(int c=0;c<3;++c) {
++                const auto local=reduced.local[Layout::dof(n,Layout::structure_offset+c)];
++                if(local<0)continue;
++                if(local>=l.owned||seen[local]++){invalid=1;continue;}
++                direction[local]=q[c];
++                structure<<l.local_to_global[local]<<','<<node.global_id<<','<<c<<','
++                         <<node.position[0]<<','<<node.position[1]<<','<<node.position[2]<<'\n';
++            }
++        }
++        for(const auto row:l.fields.at("structure")) {
++            const auto local=row-l.begin;
++            if(local<0||local>=l.owned||!seen[local])invalid=1;
++        }
++        if(std::count(seen.begin(),seen.end(),1)!=static_cast<std::ptrdiff_t>(l.fields.at("structure").size()))invalid=1;
++        collective::check(comm,MPI_Allreduce(&invalid,&any_invalid,1,MPI_INT,MPI_MAX,comm));
++        if(any_invalid)throw std::runtime_error("Axial action structure ownership mismatch");
++        const auto ghost_count=static_cast<PetscInt>(x.size())-l.owned;
++        PetscOwner<Vec,VecDestroy> v;
++        EONSIM_PETSC(VecCreateGhostWithArray(comm,l.owned,l.global,ghost_count,
++            ghost_count?l.local_to_global.data()+l.owned:nullptr,direction.data(),v.put()));
++        EONSIM_PETSC(VecGhostUpdateBegin(v.get(),INSERT_VALUES,SCATTER_FORWARD));
++        EONSIM_PETSC(VecGhostUpdateEnd(v.get(),INSERT_VALUES,SCATTER_FORWARD));
++        PetscReal norm=0;
++        EONSIM_PETSC(VecNorm(v.get(),NORM_INFINITY,&norm));
++        if(!(norm>0.))throw std::runtime_error("Empty axial rotation direction");
++    } else if(field=="all") {
++        for(std::size_t i=0;i<x.size();++i)direction[i]=std::sin(.37*(l.local_to_global[i]+1.));
++    } else {
+         const bool trace=field=="interface";
+         for(const auto row:l.fields.at(trace?"structure":field)) {
+@@ -627,5 +676,9 @@
+     PetscOwner<Vec,VecDestroy> action,assembled,finite_difference;
+     EONSIM_PETSC(VecCreateMPI(comm,l.owned,l.global,action.put()));EONSIM_PETSC(VecDuplicate(action.get(),assembled.put()));EONSIM_PETSC(VecDuplicate(action.get(),finite_difference.put()));
++    // Conforming action_phase inserts the native -1 sentinel for eliminated rows.
++    // Match the production action-vector assembly contract for this scratch Vec.
++    if(axial)
++        EONSIM_PETSC(VecSetOption(action.get(),VEC_IGNORE_NEGATIVE_INDICES,PETSC_TRUE));
+     EONSIM_PETSC(VecSet(action.get(),0.));EONSIM_PETSC(VecSet(assembled.get(),0.));EONSIM_PETSC(VecSet(finite_difference.get(),0.));
+     int bad=0,any=0;
+     try {
+@@ -641,8 +694,12 @@
+                 double product=0;
+                 for(int col=0;col<nd;++col)product+=j[nd*row+col]*physical_direction[nc*mesh.cells[e].nodes[col/active.count]+active.first+col%active.count];
+-                assembly_plan.maps[cell.offset+row].test([&](PetscInt id,double weight) {
+-                    EONSIM_PETSC(VecSetValue(assembled.get(),id,weight*product,ADD_VALUES));
+-                    EONSIM_PETSC(VecSetValue(finite_difference.get(),id,weight*(rp[row]-rm[row])/(2*epsilon),ADD_VALUES));
+-                });
++                const auto slot=nc*mesh.cells[e].nodes[row/active.count]+active.first+row%active.count;
++                // Conforming plans do not allocate weighted assembly_plan.maps.
++                const auto map=axial?reduced.slot(slot,mesh_dt):assembly_plan.maps[cell.offset+row];
++                map.test([&](PetscInt id,double weight) {
++                    EONSIM_PETSC(VecSetValue(assembled.get(),id,weight*product,ADD_VALUES));
++                    EONSIM_PETSC(VecSetValue(finite_difference.get(),id,weight*(rp[row]-rm[row])/(2*epsilon),ADD_VALUES));
++                    if(axial)terms<<mesh.cells[e].global_id<<','<<row<<','<<id<<','<<weight<<','<<rp[row]<<','<<rm[row]<<','<<product<<'\n';
++                });
+             }
+         }
+@@ -651,5 +708,27 @@
+     if(any)throw std::runtime_error("Projected action verification local evaluation failed");
+     for(Vec v:{action.get(),assembled.get(),finite_difference.get()}){EONSIM_PETSC(VecAssemblyBegin(v));EONSIM_PETSC(VecAssemblyEnd(v));}
+-    double norm=0,dense=0,fd=0;EONSIM_PETSC(VecNorm(action.get(),NORM_2,&norm));
++    if(axial) {
++        int failed=0,failed_global=0;
++        try {
++            const auto write=[&](const char* suffix,const std::string& bytes) {
++                std::ofstream out(evidence_prefix+suffix);
++                out.exceptions(std::ios::badbit|std::ios::failbit);out<<bytes;out.close();
++            };
++            std::ostringstream rows;
++            rows<<std::setprecision(17)<<"global_row,state,direction,matrixfree,assembled,central\n";
++            for(PetscInt i=0;i<l.owned;++i) {
++                const auto row=l.local_to_global[i];PetscScalar a=0,j=0,d=0;
++                EONSIM_PETSC(VecGetValues(action.get(),1,&row,&a));
++                EONSIM_PETSC(VecGetValues(assembled.get(),1,&row,&j));
++                EONSIM_PETSC(VecGetValues(finite_difference.get(),1,&row,&d));
++                rows<<row<<','<<x[i]<<','<<direction[i]<<','<<PetscRealPart(a)<<','<<PetscRealPart(j)<<','<<PetscRealPart(d)<<'\n';
++            }
++            write("_terms.csv",terms.str());write("_structure.csv",structure.str());
++            write("_maps.csv",mapping.str());write("_rows.csv",rows.str());
++        }catch(const std::exception&){failed=1;}
++        collective::check(comm,MPI_Allreduce(&failed,&failed_global,1,MPI_INT,MPI_MAX,comm));
++        if(failed_global)throw std::runtime_error("Axial action evidence write failed");
++    }
++    double norm=0,dense=0,fd=0;EONSIM_PETSC(VecNorm(action.get(),NORM_2,&norm));
+     EONSIM_PETSC(VecAXPY(assembled.get(),-1.,action.get()));EONSIM_PETSC(VecNorm(assembled.get(),NORM_2,&dense));
+     EONSIM_PETSC(VecAXPY(finite_difference.get(),-1.,action.get()));EONSIM_PETSC(VecNorm(finite_difference.get(),NORM_2,&fd));
+diff --git a/src/physics/fsi.cpp b/src/physics/fsi.cpp
+--- a/src/physics/fsi.cpp
++++ b/src/physics/fsi.cpp
+@@ -679,5 +679,11 @@
+             solved=system.solve(config.solver,accepted,{}, {},assemble,phases);
+             solve_end=phase_clock();
+-            if(execution.verify_projection_action) {
++            if(execution.axial_action_step==step) {
++                const auto prefix=history_path("_axial_step"+std::to_string(step)+"_rank"+std::to_string(mesh.rank));
++                const auto errors=assembly.verify_projected_action(comm,solved.values,"axial_rotation",prefix.string());
++                EONSIM_PETSC(PetscPrintf(comm,"medimg_axial_action step=%d norm=%.17g assembled_relative=%.17g central_relative=%.17g\n",
++                    step,errors[0],errors[1],errors[2]));
++            }
++            if(execution.verify_projection_action) {
+                 for(const std::string field:{"all","velocity","pressure","mesh","structure","interface"}) {
+                     const auto errors=assembly.verify_projected_action(comm,solved.values,field);
