@@ -42,7 +42,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y gfortran libeigen3-dev libfftw3-dev
           python -m pip install . ./upstream-eonmesh
-      - run: python -m pip install '.[test]' h5py
+      - run: python -m pip install '.[test]' h5py pyyaml
       - run: python -m pytest -q tests/test_medimg_native_3d_pressure_response.py
       - name: Recover already-qualified accepted checkpoint
         uses: actions/download-artifact@v4
