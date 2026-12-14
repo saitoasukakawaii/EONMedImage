@@ -103,7 +103,8 @@ def run(retained, destination):
     else:
         for scale in ("full","half"):
             for sign in ("plus","minus"):
-                results[scale+"_"+sign]={"state":"NO_USABLE_WALL_TANGENT"}
+                results[scale+"_"+sign]={"state":tangent_report["state"],
+                                        "finite_recovery_attempted":False}
     if _inventory(retained)!=before:
         raise ValueError("retained evidence changed")
     report={"schema":SCHEMA,"version":1,
