@@ -41,19 +41,17 @@ jobs:
       - run: python -m compileall -q eonmedimage/exchange/window_ring_newton.py eonmedimage/exchange/ring_restart_receipt.py scripts/active_retained_ring_jacobian.py scripts/active_native_ring_newton.py scripts/active_ring_continuation.py
       - run: python -m pytest -q tests/test_medimg_window_ring_newton.py tests/test_medimg_ring_restart_receipt.py tests/test_medimg_finite_window_pressure_jacobian.py
   native-qualification:
-    # No unreviewed or queued 04J run may be used as a native producer.
-    # Pin the reviewed anchor in PR CI after #99 succeeds; until then
-    # an explicit dispatch is available on a checkout containing 04J.
-    if: github.event_name == 'workflow_dispatch'
+    # Qualify against the exact reviewed 04J native producer even before
+    # its final repository-wide regression finishes. Merge still requires #99.
     needs: manufactured
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       OPENBLAS_NUM_THREADS: '1'
       OMP_NUM_THREADS: '1'
-      ONE_RUN_ID: ${{ inputs.one_run_id }}
-      ONE_HEAD_SHA: ${{ inputs.one_head_sha }}
-      ONE_MANIFEST: ${{ inputs.one_manifest_sha256 }}
+      ONE_RUN_ID: ${{ inputs.one_run_id || '49271867569' }}
+      ONE_HEAD_SHA: ${{ inputs.one_head_sha || '0cf77f456a06a6ed263b366aa413a60b833485e6' }}
+      ONE_MANIFEST: ${{ inputs.one_manifest_sha256 || '5516a0d0425f6fd8dbad08715520085ee0b654ba965b94f818e4daeaee682a3a' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -84,8 +82,26 @@ jobs:
           verify 49270415565 9104da63db4096670ea8169544efe626fa433682 .github/workflows/medimg-native-0d-pressure-response.yml 'MEDIMG native retained 0D pressure response' zero-producer.json
           verify "$ONE_RUN_ID" "$ONE_HEAD_SHA" .github/workflows/medimg-native-1d-pressure-response.yml 'MEDIMG native retained 1D pressure response' one-producer.json
           verify 49241448088 49cf80a80b86241d2ef9ab2318f5d047b19d3ae0 .github/workflows/medimg-native-3d-pressure-response.yml 'MEDIMG native retained 3D pressure response' three-producer.json
-          test -f scripts/native_1d_pressure_response/probe.cpp
-          test -f eonmedimage/exchange/native_1d_pressure_response.py
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ONE_HEAD_SHA }}
+          path: reviewed-04j
+          persist-credentials: false
+      - name: Bind 1D audit and native driver to reviewed producer source
+        run: |
+          set -euo pipefail
+          test "$(git -C reviewed-04j rev-parse HEAD)" = "$ONE_HEAD_SHA"
+          for file in eonmedimage/exchange/native_1d_pressure_response.py scripts/native_1d_pressure_response/probe.cpp scripts/native_1d_pressure_response/apply_overlay.py; do
+            test -f "reviewed-04j/$file"
+            if [[ -f "$file" ]]; then
+              cmp "$file" "reviewed-04j/$file"
+            else
+              mkdir -p "$(dirname "$file")"
+              cp "reviewed-04j/$file" "$file"
+            fi
+          done
+          sha256sum eonmedimage/exchange/native_1d_pressure_response.py scripts/native_1d_pressure_response/probe.cpp scripts/native_1d_pressure_response/apply_overlay.py > one-reviewed-source.sha256
+          rm -rf reviewed-04j
       - run: python -m pip install '.[test]' ./upstream-eonmesh h5py pyyaml
       - uses: actions/download-artifact@v4
         with:
@@ -102,7 +118,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: retained-native-1d-pressure-response
-          run-id: ${{ inputs.one_run_id }}
+          run-id: ${{ inputs.one_run_id || '49271867569' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: one-evidence
       - uses: actions/download-artifact@v4
@@ -115,6 +131,17 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/active_retained_ring_jacobian.py prior-evidence zero-evidence one-evidence three-evidence ring-assembly --one-manifest "$ONE_MANIFEST" | tee ring-assembly.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retained-native-ring-assembly
+          if-no-files-found: error
+          path: |
+            ring-assembly/
+            ring-assembly.json
+            zero-producer.json
+            one-producer.json
+            three-producer.json
+            one-reviewed-source.sha256
       - uses: actions/checkout@v4
         with:
           repository: saitoasukakawaii/EONCardio0D
@@ -209,3 +236,4 @@ jobs:
             ring-continuation.json
             native-1d-overlay.diff
             native-build.sha256
+            one-reviewed-source.sha256
