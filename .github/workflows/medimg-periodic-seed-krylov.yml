@@ -1,0 +1,23 @@
+name: MEDIMG periodic seed and matrix-free Krylov
+on:
+  pull_request:
+    paths:
+      - 'scripts/active_periodic_seed.py'
+      - 'eonmedimage/exchange/return_map_krylov.py'
+      - 'tests/test_medimg_active_periodic_seed.py'
+      - 'tests/test_return_map_krylov.py'
+      - '.github/workflows/medimg-periodic-seed-krylov.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  seed-and-krylov:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]' h5py
+      - run: python -m pytest -q -rs tests/test_medimg_active_periodic_seed.py tests/test_return_map_krylov.py
