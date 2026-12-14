@@ -43,44 +43,54 @@ def _vote(d):
     import shutil
     image=None; spec=None; models=[]; model_assets=set(); count=None
     with tempfile.TemporaryDirectory(prefix=".vote-",dir=d["scratch"]) as tmp:
-        for entry in d["models"]:
-            root=Path(entry["evidence"]); report=check_evidence(root); run=_read(root/"run.json")
-            model=ModelSpec(**run["model"])
-            if (run.get("parent_evidence_sha256") is not None or (root/"review.json").exists()
-                    or report["ground_truth_sha256"] is not None or report["unknown_labels"]):
-                raise ValueError("original reference-free predictions with declared vocabulary required")
-            if model.asset_sha256 in model_assets: raise ValueError("distinct model asset identities required")
-            model_assets.add(model.asset_sha256); models.append(model.to_dict())
-            if image is None:
-                image=read_volume(root/"input.npz"); spec=model
-                if math.prod(image.shape)>d["max_voxels"]: raise ValueError("ensemble source exceeds voxel budget")
-                ids=(0,*spec.labels)
-                if len(ids)>256: raise ValueError("bounded label vocabulary required")
-                disk=math.prod(image.shape)*len(ids)+8192
-                if disk>d["max_disk_bytes"] or disk>shutil.disk_usage(tmp).free:
-                    raise ValueError("ensemble vote disk budget exceeded")
-                count=np.lib.format.open_memmap(Path(tmp)/"counts.npy",mode="w+",dtype=np.uint8,shape=(len(ids),*image.shape))
-                for i in range(0,image.shape[0],d["slab_depth"]): count[:,i:i+d["slab_depth"]]=0
-            if (report["input_sha256"]!=fingerprint(image) or model.labels!=spec.labels
-                    or model.modality!=spec.modality):
-                raise ValueError("source grid or label vocabulary differs")
-            pred=aligned(image,read_volume(root/"prediction.npz","label"))
-            if fingerprint(pred)!=report["prediction_sha256"]: raise ValueError("prediction changed")
+        votes=None
+        try:
+            for entry in d["models"]:
+                root=Path(entry["evidence"]); report=check_evidence(root); run=_read(root/"run.json")
+                model=ModelSpec(**run["model"])
+                if (run.get("parent_evidence_sha256") is not None or (root/"review.json").exists()
+                        or report["ground_truth_sha256"] is not None or report["unknown_labels"]):
+                    raise ValueError("original reference-free predictions with declared vocabulary required")
+                if model.asset_sha256 in model_assets: raise ValueError("distinct model asset identities required")
+                model_assets.add(model.asset_sha256); models.append(model.to_dict())
+                if image is None:
+                    image=read_volume(root/"input.npz"); spec=model
+                    if math.prod(image.shape)>d["max_voxels"]: raise ValueError("ensemble source exceeds voxel budget")
+                    ids=(0,*spec.labels)
+                    if len(ids)>256: raise ValueError("bounded label vocabulary required")
+                    disk=math.prod(image.shape)*len(ids)+8192
+                    if disk>d["max_disk_bytes"] or disk>shutil.disk_usage(tmp).free:
+                        raise ValueError("ensemble vote disk budget exceeded")
+                    count=np.lib.format.open_memmap(Path(tmp)/"counts.npy",mode="w+",dtype=np.uint8,shape=(len(ids),*image.shape))
+                    for i in range(0,image.shape[0],d["slab_depth"]): count[:,i:i+d["slab_depth"]]=0
+                if (report["input_sha256"]!=fingerprint(image) or model.labels!=spec.labels
+                        or model.modality!=spec.modality):
+                    raise ValueError("source grid or label vocabulary differs")
+                pred=aligned(image,read_volume(root/"prediction.npz","label"))
+                if fingerprint(pred)!=report["prediction_sha256"]: raise ValueError("prediction changed")
+                for i in range(0,image.shape[0],d["slab_depth"]):
+                    sl=slice(i,i+d["slab_depth"])
+                    for j,k in enumerate(ids): count[j,sl]+=(pred.data[sl]==k)
+                del pred
+                if digest(root/"manifest.json")!=entry["sha256"]: raise ValueError("model evidence changed")
+            labels=np.zeros(image.shape,np.uint32); abstain=np.zeros(image.shape,bool); best_count=np.zeros(image.shape,np.uint8)
+            n=len(models); threshold=math.ceil(d["min_vote_fraction"]*n)
             for i in range(0,image.shape[0],d["slab_depth"]):
-                sl=slice(i,i+d["slab_depth"])
-                for j,k in enumerate(ids): count[j,sl]+=(pred.data[sl]==k)
-            del pred
-            if digest(root/"manifest.json")!=entry["sha256"]: raise ValueError("model evidence changed")
-        labels=np.zeros(image.shape,np.uint32); abstain=np.zeros(image.shape,bool); best_count=np.zeros(image.shape,np.uint8)
-        n=len(models); threshold=math.ceil(d["min_vote_fraction"]*n)
-        for i in range(0,image.shape[0],d["slab_depth"]):
-            sl=slice(i,i+d["slab_depth"]); votes=count[:,sl]
-            if not np.all(votes.sum(axis=0)==n): raise ValueError("incomplete vote coverage")
-            best=votes.max(axis=0); tie=(votes==best[None]).sum(axis=0)>1
-            no= tie|(best<threshold)
-            labels[sl]=np.where(no,0,np.asarray(ids,np.uint32)[votes.argmax(axis=0)])
-            abstain[sl]=no; best_count[sl]=best
-        count.flush(); del count
+                sl=slice(i,i+d["slab_depth"]); votes=count[:,sl]
+                if not np.all(votes.sum(axis=0)==n): raise ValueError("incomplete vote coverage")
+                best=votes.max(axis=0); tie=(votes==best[None]).sum(axis=0)>1
+                no= tie|(best<threshold)
+                labels[sl]=np.where(no,0,np.asarray(ids,np.uint32)[votes.argmax(axis=0)])
+                abstain[sl]=no; best_count[sl]=best
+            count.flush()
+        finally:
+            # A slab is a view of the memmap. Release it before closing the
+            # mapping, including on validation failures. Windows cannot
+            # unlink an open mapped file when TemporaryDirectory exits.
+            votes=None
+            if count is not None:
+                count._mmap.close()
+                count=None
     asset=hashlib.sha256(json.dumps(models,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     model=ModelSpec("disk-vote","local-ensemble","1",asset,spec.modality,spec.labels,())
     pred=image.with_data(labels,"label"); mask=image.with_data(abstain,"mask")
