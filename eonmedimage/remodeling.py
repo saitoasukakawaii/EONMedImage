@@ -206,7 +206,12 @@ def _measure(fixed_labels,moving_labels,label_ids,a,path,section,f_support,m_sup
     moving_masks=_phase_masks(moving_labels,label_ids,pulled)
     native={}
     for name in label_ids:
-        x,y=_native_mask_volume(fixed_masks[name]),_native_mask_volume(moving_masks[name])
+        # Volume is a native measurement, independent of the fitted rigid
+        # matrix and its floating-point determinant. Use the original geometry
+        # rather than the pulled-back section sampling geometry.
+        moving_native=moving_masks[name].data
+        x=_native_mask_volume(fixed_masks[name])
+        y=_native_mask_volume(ImageVolume(moving_native,moving_labels.spatial,"mask"))
         status="ok"
         if not x["label_present"] or not y["label_present"]:
             status="label_absent_in_one_or_both_phases"

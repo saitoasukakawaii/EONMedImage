@@ -66,8 +66,10 @@ def test_landmark_alignment_and_native_area_change(rotated):
         assert tl["area_change_mm2"]=={"delta":-6.,"relative_change_fraction":-2/3}
         assert fl["area_change_mm2"]=={"delta":0.,"relative_change_fraction":0.}
     assert m["paired_section_summary"]["true_lumen"]["paired_covered_arc_fraction"]==1
-    assert m["native_label_volumes"]["true_lumen"]["fixed"]["observed_volume_mm3"]==234
-    assert m["native_label_volumes"]["true_lumen"]["moving"]["observed_volume_mm3"]==78
+    assert m["native_label_volumes"]["true_lumen"]["fixed"]["observed_volume_mm3"]==pytest.approx(234.,rel=1e-12)
+    assert m["native_label_volumes"]["true_lumen"]["moving"]["observed_volume_mm3"]==pytest.approx(78.,rel=1e-12)
+    native=run(images,path,supplied(cfg,a))["remodeling"]["native_label_volumes"]
+    assert m["native_label_volumes"]==native
     assert not p["clinical_validation"]
 
 
