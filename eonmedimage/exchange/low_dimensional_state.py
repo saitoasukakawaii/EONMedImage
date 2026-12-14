@@ -14,6 +14,7 @@ import numpy as np
 PA_PER_MMHG=133.322387415
 M3_PER_ML=1e-6
 MAX_CELLS=2048
+MAX_CHART_CELLS=512
 MAX_TEXT=8*1024*1024
 ZERO_FIELDS=("p","v","q","motion","ppc","qforward","qmean")
 ONE_FIELDS=("area","flow","velocity","wave_speed","pressure","wss",
@@ -163,6 +164,29 @@ def zero_algebraic(fixture,time,volume,ports):
             "valves":valves}
 
 
+def _yaml_identity_matches(actual,expected):
+    # YAML::Dump can retain a JSON exponent such as 1e-05, which YAML
+    # 1.1 readers may classify as text. Compare using the exact expected
+    # JSON scalar type, without accepting changed numeric values.
+    if isinstance(expected,dict):
+        return isinstance(actual,dict) and set(actual)==set(expected) and all(
+            _yaml_identity_matches(actual[k],v) for k,v in expected.items())
+    if isinstance(expected,list):
+        return isinstance(actual,list) and len(actual)==len(expected) and all(
+            _yaml_identity_matches(a,b) for a,b in zip(actual,expected))
+    if type(expected) is bool:
+        return actual is expected or (isinstance(actual,str) and actual==str(expected).lower())
+    if type(expected) in (float,int):
+        if type(actual) not in (int,float,str):return False
+        try:
+            if type(expected) is int:
+                return (type(actual) is int or isinstance(actual,str) and actual.lstrip("-").isdigit()) and int(actual)==expected
+            v=float(actual)
+            return math.isfinite(v) and v==expected
+        except (ValueError,OverflowError):return False
+    return type(actual) is type(expected) and actual==expected
+
+
 def one_state(text,config,time):
     import yaml
     r=Reader(text);r.expect("CARDIO1D");r.expect("1")
@@ -173,7 +197,7 @@ def one_state(text,config,time):
     native.expect("EON1D");native.expect("1")
     identity=native.take()
     # Native YAML::Dump is semantic configuration text, not a JSON hash.
-    if yaml.safe_load(identity)!=config:raise ValueError("1D native configuration identity mismatch")
+    if not _yaml_identity_matches(yaml.safe_load(identity),config):raise ValueError("1D native configuration identity mismatch")
     t,dt=native.scalar(),native.scalar();step=native.integer()
     volume,limit=native.scalar(),native.scalar()
     if (t!=time or not 0<dt<=t or step<1 or volume<=0 or limit<=0 or native.integer()!=1 or len(config["network"])!=1):
@@ -211,7 +235,7 @@ class LowChart:
 
     @classmethod
     def build(cls,cells,dx):
-        if type(cells) is not int or not 4<=cells<=MAX_CELLS or not math.isfinite(dx) or dx<=0:
+        if type(cells) is not int or not 4<=cells<=MAX_CHART_CELLS or not math.isfinite(dx) or dx<=0:
             raise ValueError("at least four bounded uniform FV cells required")
         keys=tuple([("0d.storage",i) for i in range(3)]+
                    [("1d.area",i) for i in range(1,cells-1)]+
