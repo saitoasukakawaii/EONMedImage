@@ -37,9 +37,20 @@ def cap_flux_rows(chart, physical, solid_d):
     return tags, rows
 
 
-def _check(got, want, scale, relative, label):
+def _projection_roundoff(rows, delta):
+    """SI row-wise roundoff scale for a dense metric projection.
+
+    The dense SVD/triangular solve can introduce roundoff-sized components
+    even in rows with exactly zero physical source and correction support.
+    Use the row norm times the full correction norm, not a dimensionless
+    absolute floor or a relaxed physical residual tolerance.
+    """
+    return 64*np.finfo(float).eps*np.linalg.norm(rows, axis=1)*np.linalg.norm(delta)
+
+
+def _check(got, want, scale, relative, label, *, roundoff=0.):
     err = np.abs(np.asarray(got)-np.asarray(want))
-    bound = relative*np.maximum(np.asarray(scale), np.finfo(float).tiny)
+    bound = relative*np.maximum(np.asarray(scale), np.finfo(float).tiny)+roundoff
     if not np.isfinite(err).all() or not np.isfinite(bound).all() or np.any(err > bound):
         raise ValueError(label)
     return err, bound
@@ -87,10 +98,12 @@ def recover_flux_velocity(chart, old_physical, old_solid, new_physical, new_soli
     audit = cap_flux_audit(chart, old_physical, old_solid, out, new_solid)
     actual = np.array([audit["ports"][str(k)]["repaired_outward_flux_m3_s"] for k in tags0])
     flux_error, flux_bound = _check(actual, target, np.maximum(scale0, np.abs(F1)@np.abs(got)),
-                                   5e-9, "independent cap integral recovery failed")
+                                   5e-9, "independent cap integral recovery failed",
+                                   roundoff=_projection_roundoff(F1, delta))
     div_error, div_bound = _check(A1@got, A0@v,
                                  np.maximum(np.abs(A0)@np.abs(v), np.abs(A1)@np.abs(got)),
-                                 5e-9, "independent cell divergence recovery failed")
+                                 5e-9, "independent cell divergence recovery failed",
+                                 roundoff=_projection_roundoff(A1, delta))
     # With all cap normal DOFs fixed, changing cap area can make the
     # accepted flux unattainable even before the divergence constraints.
     fixed_cap_defect = geometry_flux-target
