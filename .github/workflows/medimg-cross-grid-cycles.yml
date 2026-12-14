@@ -1,0 +1,29 @@
+name: MEDIMG cross-grid and cycle diagnostics
+on:
+  pull_request:
+    paths:
+      - 'scripts/active_cross_grid_fields.py'
+      - 'scripts/active_cycle_modal_differences.py'
+      - 'tests/test_medimg_active_cross_grid_fields.py'
+      - '.github/workflows/medimg-cross-grid-cycles.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-field-and-modal-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh
+      - run: python -c 'import eonmesh.tube'
+      - run: python -m pytest -q -rs tests/test_medimg_active_cross_grid_fields.py
