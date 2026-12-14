@@ -1,0 +1,50 @@
+name: MEDIMG retained nonlinear joint projection
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/exchange/nonlinear_joint_projection.py'
+      - 'eonmedimage/exchange/joint_kinematic_tangent.py'
+      - 'scripts/active_nonlinear_joint_projection_audit.py'
+      - 'tests/test_medimg_nonlinear_joint_projection.py'
+      - '.github/workflows/medimg-nonlinear-joint-projection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  nonlinear-joint-projection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - run: python -m pip install '.[test]' ./upstream-eonmesh h5py pyyaml
+      - run: python -m pytest -q tests/test_medimg_nonlinear_joint_projection.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-ale-kinematic-projection
+          run-id: 49203992861
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained-ale
+      - name: Attempt bounded nonlinear geometry and velocity correction
+        run: |
+          set -euo pipefail
+          python scripts/active_nonlinear_joint_projection_audit.py retained-ale nonlinear-joint | tee nonlinear-joint-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-nonlinear-joint-projection
+          path: |
+            nonlinear-joint/
+            nonlinear-joint-receipt.json
