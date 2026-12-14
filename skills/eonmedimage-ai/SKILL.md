@@ -140,3 +140,9 @@ See docs/AI_RUNTIME_BENCHMARK.md. Separate strong and weak scaling,
 warmup and timed phases, and synthetic runtime evidence from actual
 medical training. Do not estimate GPU speedups or submit jobs without
 explicit approved resources.
+
+## ONNX and provider parity
+See docs/AI_ONNX_PARITY.md. Require actual executed provider evidence
+and numerical parity on pinned probes, not provider availability alone.
+Do not claim TensorRT speedup, patient accuracy or full-volume equivalence
+from a static export. Keep all probes and raw logits local.
