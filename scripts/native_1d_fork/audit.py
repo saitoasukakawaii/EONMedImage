@@ -9,7 +9,6 @@ import sys
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from active_low_dimensional_state_audit import verify
 from active_evidence_review import _inventory,_json
 from eonmedimage.exchange.bundle import digest
 from eonmedimage.exchange.low_dimensional_state import outer_payload,Reader,one_state
@@ -29,7 +28,7 @@ def wrap_adapter(policy,native):
 
 
 def close(a,b,rtol=2e-12,atol=0.):
-    if not np.allclose(a,b,rtol=rtol,atol=atol):
+    if np.shape(a)!=np.shape(b) or not np.isfinite(a).all() or not np.isfinite(b).all() or not np.allclose(a,b,rtol=rtol,atol=atol):
         raise ValueError("native fork derived quantity differs from independent reconstruction")
 
 
@@ -86,6 +85,7 @@ def audit_fork(source,actual,area,flow,config,trial):
 
 
 def run(retained,executable,dest):
+    from active_low_dimensional_state_audit import verify
     retained=Path(retained).resolve();dest=Path(dest).absolute()
     if dest.exists() or dest.is_symlink() or dest.resolve().is_relative_to(retained):
         raise ValueError("new output outside source required")
