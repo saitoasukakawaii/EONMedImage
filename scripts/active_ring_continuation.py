@@ -8,6 +8,7 @@ continuation, not an assertion that its Newton implementation uses 04L's
 screened modified Newton directions.
 """
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -17,58 +18,25 @@ import h5py
 import numpy as np
 
 from active_evidence_review import _inventory,_json
+from active_perturbation_probe_audit import verify_prior
 from active_cycle_resume import (
     _gen_files,fixture_identity,validate_payload,inventory_bounds,require_continuity)
 from active_retained_ring_jacobian import manifest,OUTER,GENERATION
 from active_native_ring_newton import launch
 from native_1d_fork.audit import split_adapter,wrap_adapter
 from eonmedimage.exchange.bundle import digest,dump_json
-from eonmedimage.exchange.low_dimensional_state import Reader,outer_payload,zero_state,one_state
+from eonmedimage.exchange.low_dimensional_state import outer_payload,zero_state,one_state
+from eonmedimage.exchange.ring_restart_receipt import outer,fsi_descriptor
 from eonmedimage.exchange.finite_window_pressure_jacobian import PORT_MAP,require
 from eonmedimage.exchange.window_ring_newton import evaluate_ring,source_key
 
 SCHEMA="eonmedimage.retained-native-ring-continuation"
 
 
-def quote(text):
-    return '"'+text.replace("\\","\\\\").replace('"','\\"')+'"'
-
-
-def outer(t,p,payload):
-    lines=[f"EONCOUPLE 1 {t:.17g} 3 3"]
-    for name,x,ports in zip(("0D_to_1D","1D_to_3D","3D_to_0D"),p,
-                          ("0 0 1 0","1 1 2 0","2 1 0 1")):
-        lines.append(f'{quote(name)} {x:.17g} 2 {ports}')
-    return "\n".join([*lines,*(quote(x) for x in payload)])+"\n"
-
-
-def fsi_descriptor(text):
-    """Parse the exact pinned two-cap wire format; normalize path only."""
-    r=Reader(text)
-    for token in ("EONFSI","2","1","2","1","2"):r.expect(token)
-    step=r.integer();t=r.scalar();dt=r.scalar();horizon=r.integer()
-    count=r.integer()
-    require(1<=count<=64 and step>=1 and horizon>=step and t>0 and dt>0,
-            "invalid native FSI descriptor clock or identity")
-    signature=[r.integer() for _ in range(count)]
-    rel=r.take()
-    require(r.integer()==2,"wrong FSI exchange count")
-    ports=[]
-    for tag in (1,2):
-        require(r.integer()==step and r.integer()==tag,"wrong FSI step/tag")
-        start,end,h,p,a,q,v,w,v0,v1=[r.scalar() for _ in range(10)]
-        require(end==t and start+h==t and h>0 and a>0 and v0>0 and v1>0
-                and v==h*q and w==p*v,"wrong FSI exchange")
-        ports.append({"start":start,"end":end,"duration":h,"pressure":p,"area":a,
-                      "outward_flow":q,"outward_volume":v,"outward_work":w,
-                      "before":v0,"after":v1})
-    r.done()
-    require(ports[0]["before"]==ports[1]["before"] and ports[0]["after"]==ports[1]["after"],
-            "inconsistent FSI port inventories")
-    return rel,{"step":step,"time":t,"dt":dt,"horizon":horizon,"signature":signature,"ports":ports}
-
-
 def load_seed(prior,newton,expected):
+    evidence=verify_prior(prior)
+    generation=hashlib.sha256(json.dumps(evidence["generation_files"],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    require(generation==GENERATION,"wrong original FSI generation anchor")
     r=manifest(newton,"eonmedimage.finite-window-ring-closure",expected)
     require(r["state"]=="CLOSED" and r["source_unchanged"] is True
             and r["native_checkpoint_committed"] is False
