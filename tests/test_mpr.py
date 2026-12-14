@@ -114,3 +114,20 @@ def test_cli_archive_and_no_overwrite(tmp_path):
     with pytest.raises(ValueError):
         reformat_spec(spec,tmp_path/"denied.npz")
     assert not (tmp_path/"denied.npz").exists()
+
+
+def test_float16_intensity_and_exact_out_of_range_label():
+    image=ImageVolume(np.full((3,3,3),1.5,dtype=np.float16))
+    labels=ImageVolume(np.full((3,3,3),2**63-1,dtype=np.int64),kind="label")
+    data=reformat(image,[1,1,1],half_width_mm=1,pixel_step_mm=1,overlay=labels)
+    assert np.all(data["intensity"]==1.5)
+    plain=preview_rgb(data,0,0,2,crosshair=False)
+    np.testing.assert_array_equal(preview_rgb(data,0,0,2,label_id=2**63,crosshair=False),plain)
+    assert not np.array_equal(preview_rgb(data,0,0,2,label_id=2**63-1,crosshair=False),plain)
+
+
+def test_large_finite_window_without_intermediate_overflow():
+    image=ImageVolume(np.full((3,3,3),1e307))
+    data=reformat(image,[1,1,1],half_width_mm=1,pixel_step_mm=1,mode="plane")
+    rgb=preview_rgb(data,0,0,2e307,crosshair=False)
+    assert np.all(rgb==128)

@@ -94,6 +94,13 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
               "offset_mm": off, "view_names": np.asarray(names)}
     if overlay is not None:
         result["overlay"] = np.zeros(shape, dtype=overlay.data.dtype)
+    # scipy.ndimage does not implement every floating-point storage type.
+    samples_source = image.data
+    if samples_source.dtype.kind == "f" and samples_source.dtype.itemsize not in (4,8):
+        with np.errstate(over="ignore", invalid="ignore"):
+            samples_source = samples_source.astype(np.float64)
+        if not np.isfinite(samples_source).all():
+            raise ValueError("intensity cannot be represented as finite float64")
     hi = np.asarray(image.shape)-1
     tol = 64*np.finfo(float).eps*max(1., float(np.max(hi)))
     for i, (u,v,normal) in enumerate(axes):
@@ -107,7 +114,7 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
         valid[i] = keep
         coords = np.clip(ijk[keep], 0, hi)
         if len(coords):
-            samples = map_coordinates(image.data, coords.T, order=1,
+            samples = map_coordinates(samples_source, coords.T, order=1,
                                       output=np.float64, mode="nearest", prefilter=False)
             if not np.isfinite(samples).all():
                 raise ValueError("nonfinite MPR intensity")
@@ -138,13 +145,16 @@ def preview_rgb(result, view, low, high, *, label_id=None, crosshair=True):
         raise ValueError("finite increasing window required")
     val,valid = result["intensity"][view],result["valid"][view]
     gray = np.zeros(val.shape,np.uint8)
-    gray[valid] = np.rint(255*(np.clip(val[valid],low,high)-low)/(high-low)).astype(np.uint8)
+    gray[valid] = np.rint(255*((np.clip(val[valid],low,high)-low)/(high-low))).astype(np.uint8)
     rgb = np.repeat(gray[:,:,None],3,axis=2)
     rgb[~valid] = (90,28,68)
     if label_id is not None:
         if "overlay" not in result or type(label_id) is not int or not 0 < label_id < 2**64:
             raise ValueError("exact positive integer overlay label required")
-        mask = valid & (result["overlay"][view] == label_id)
+        labels = result["overlay"][view]
+        maximum = 1 if labels.dtype.kind == "b" else np.iinfo(labels.dtype).max
+        mask = (valid & (labels == np.asarray(label_id,dtype=labels.dtype))
+                if label_id <= maximum else np.zeros(valid.shape,dtype=bool))
         rgb[mask] = np.rint(.55*rgb[mask]+.45*np.array([0,230,255])).astype(np.uint8)
     if crosshair:
         mid = val.shape[0]//2

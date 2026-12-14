@@ -29,8 +29,45 @@ def test_streamlit_workbench_runtime():
     import eonmedimage.workbench as workbench
     a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py'))).run()
     assert not a.exception and len(a.selectbox)==1
-    assert set(a.selectbox[0].options)==set(ACTIONS)|{'AI orthogonal slice editor'}
+    assert set(a.selectbox[0].options)==set(ACTIONS)|{'AI orthogonal slice editor', 'CPR preview', 'Linked MPR viewer'}
     a.selectbox[0].set_value('Prepare 3D FSI').run()
     assert len(a.text_input)==3 and not a.exception
     a.button[0].click().run()
     assert a.error and 'review' in a.error[0].value.lower()
+
+
+@pytest.mark.skipif(os.environ.get('EONMEDIMAGE_GUI')!='1',reason='requires Streamlit runtime')
+def test_streamlit_cpr_review_gate(tmp_path):
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    import eonmedimage.workbench as workbench
+    a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py'))).run()
+    a.selectbox[0].set_value('CPR preview').run()
+    assert not a.exception and len(a.text_input)==1 and len(a.checkbox)==1
+    assert a.text_input[0].label=='Local CPR NPZ path'
+    a.text_input[0].set_value(str(tmp_path/'missing.npz')).run()
+    assert not a.exception and not a.error
+    a.checkbox[0].set_value(True).run()
+    assert not a.exception and a.error and 'Invalid CPR archive' in a.error[0].value
+
+
+@pytest.mark.skipif(os.environ.get('EONMEDIMAGE_GUI')!='1',reason='requires Streamlit runtime')
+def test_streamlit_mpr_review_and_linked_views(tmp_path):
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    import eonmedimage.workbench as workbench
+    from eonmedimage.core.image import ImageVolume
+    from eonmedimage.io.volume import write_volume
+    image=tmp_path/'image.npz'
+    write_volume(ImageVolume(np.arange(125,dtype=float).reshape(5,5,5)),image)
+    a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py')),
+                        default_timeout=20).run()
+    a.selectbox[0].set_value('Linked MPR viewer').run()
+    assert not a.exception and len(a.text_input)==2 and len(a.checkbox)==1
+    a.text_input[0].set_value(str(image)).run()
+    assert not a.exception and not a.error and len(a.slider)==0
+    a.checkbox[0].set_value(True).run()
+    assert not a.exception and not a.error and len(a.slider)==2
+    assert len(a.selectbox)==2 and list(a.selectbox[1].options)==['axial','coronal','sagittal']
+    a.number_input(key='mpr_width').set_value(1.).run()
+    assert not a.exception and not a.error and a.slider[0].max==2
