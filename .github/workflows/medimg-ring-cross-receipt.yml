@@ -1,0 +1,99 @@
+name: MEDIMG independent ring cross-receipt gate
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify_ring_cross_receipt.py'
+      - 'tests/test_medimg_ring_cross_receipt.py'
+      - '.github/workflows/medimg-ring-cross-receipt.yml'
+  workflow_dispatch:
+    inputs:
+      primary_run:
+        description: Completed successful primary ring qualification run ID
+        required: true
+        type: string
+      primary_head:
+        description: Reviewed primary producer head SHA
+        required: true
+        type: string
+      independent_run:
+        description: Completed successful independent archive review run ID
+        required: true
+        type: string
+      independent_head:
+        description: Reviewed independent producer head SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.3.5 pytest==9.0.2
+      - run: python -m pytest -q tests/test_medimg_ring_cross_receipt.py
+  retained-evidence:
+    if: github.event_name == 'workflow_dispatch'
+    needs: regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PRIMARY_RUN: ${{ inputs.primary_run }}
+      PRIMARY_HEAD: ${{ inputs.primary_head }}
+      INDEPENDENT_RUN: ${{ inputs.independent_run }}
+      INDEPENDENT_HEAD: ${{ inputs.independent_head }}
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.3.5
+      - name: Verify exact producer identities
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify() {
+            local run="$1" head="$2" path="$3" name="$4" output="$5"
+            [[ "$run" =~ ^[0-9]+$ && "$head" =~ ^[0-9a-f]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$output"
+            jq -e --arg head "$head" --arg path "$path" --arg name "$name" '
+              .status == "completed" and .conclusion == "success"
+              and .head_sha == $head and .name == $name and (.path | startswith($path))
+            ' "$output"
+          }
+          verify "$PRIMARY_RUN" "$PRIMARY_HEAD" .github/workflows/medimg-retained-ring-newton.yml 'MEDIMG retained ring Newton and native continuation' primary-producer.json
+          verify "$INDEPENDENT_RUN" "$INDEPENDENT_HEAD" .github/workflows/medimg-independent-ring-archive-review.yml 'MEDIMG independent retained ring archive review' independent-producer.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-native-ring-assembly
+          run-id: ${{ inputs.primary_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: primary-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: independent-retained-ring-archive-review
+          run-id: ${{ inputs.independent_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: independent-evidence
+      - name: Compare retained assembly and independent raw archive review
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/verify_ring_cross_receipt.py primary-evidence/ring-assembly independent-evidence/independent-ring-review.json | tee ring-cross-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: retained-ring-cross-receipt
+          if-no-files-found: error
+          path: |
+            primary-producer.json
+            independent-producer.json
+            ring-cross-receipt.json
