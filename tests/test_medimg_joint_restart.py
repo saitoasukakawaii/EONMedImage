@@ -1,14 +1,11 @@
 """Manufactured tests for detached joint candidate acceptance gates."""
 from copy import deepcopy
-import importlib.util
-from pathlib import Path
-import sys
 
 import numpy as np
 import pytest
 
 from eonmedimage.exchange.joint_restart import (
-    audit_inventory, bind_accepted_source, domain_inventory)
+    audit_inventory, bind_accepted_source, domain_inventory, verify_cap_candidates)
 
 
 def source():
@@ -71,31 +68,15 @@ def test_finite_volume_tolerance_is_domain_specific():
         audit_inventory(a,{**a,"1D":2.+1e-10})
 
 
-def test_cap_incompatible_arm_cannot_supply_candidate_arrays(tmp_path):
-    # Load the audit CLI from the repository rather than launching a solver.
-    scripts = Path(__file__).resolve().parents[1]/"scripts"
-    sys.path.insert(0,str(scripts))
-    try:
-        spec = importlib.util.spec_from_file_location("joint_audit_test", scripts/"active_joint_restart_audit.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        cases = {s+"_"+a:{"state":"INCOMPATIBLE_FLUX_AND_DIVERGENCE_TARGET",
-                          "reason":"incompatible velocity constraints"}
-                 for s in ("full","half") for a in ("plus","minus")}
-        report = {"cases":cases,"compatible_arms":0}
-        archive = tmp_path/"arms.npz"
-        np.savez(archive)
-        with np.load(archive,allow_pickle=False) as data:
-            assert mod.verify_cap_candidates(report,data) == set()
-        np.savez(archive,full_plus_physical=np.zeros((1,10)))
-        with np.load(archive,allow_pickle=False) as data:
-            with pytest.raises(ValueError,match="arms/operands mismatch"):
-                mod.verify_cap_candidates(report,data)
-        cases["full_plus"] = {"state":"FLUX_KINEMATIC_CORRECTION_COMPUTED"}
-        report["compatible_arms"] = 1
-        np.savez(archive,full_plus_physical=np.zeros((1,10)),
-                 full_plus_solid_displacement=np.zeros((1,3)))
-        with np.load(archive,allow_pickle=False) as data:
-            assert mod.verify_cap_candidates(report,data) == {"full_plus"}
-    finally:
-        sys.path.remove(str(scripts))
+def test_cap_incompatible_arm_cannot_supply_candidate_arrays():
+    cases = {s+"_"+a:{"state":"INCOMPATIBLE_FLUX_AND_DIVERGENCE_TARGET",
+                      "reason":"incompatible velocity constraints"}
+             for s in ("full","half") for a in ("plus","minus")}
+    report = {"cases":cases,"compatible_arms":0}
+    assert verify_cap_candidates(report, []) == set()
+    with pytest.raises(ValueError, match="arms/operands mismatch"):
+        verify_cap_candidates(report, ["full_plus_physical"])
+    cases["full_plus"] = {"state":"FLUX_KINEMATIC_CORRECTION_COMPUTED"}
+    report["compatible_arms"] = 1
+    assert verify_cap_candidates(report, [
+        "full_plus_physical", "full_plus_solid_displacement"]) == {"full_plus"}
