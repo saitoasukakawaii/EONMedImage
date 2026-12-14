@@ -1,0 +1,73 @@
+name: MEDIMG native retained 1D interior forks
+on:
+  pull_request:
+    paths:
+      - 'scripts/native_1d_fork/**'
+      - 'tests/test_medimg_native_1d_fork.py'
+      - '.github/workflows/medimg-native-1d-fork.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-1d-fork:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: 307cbe6b55b99bf40ebf64df6128bcf26d66f43b
+          path: upstream-eonmesh
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardio1D
+          ref: 7b446c23290821bd0c92e03e1230971c8901f780
+          path: upstream-cardio1d
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: saitoasukakawaii/EONCardioCoupling
+          ref: fb4419b0b3e56a053c5d061953e454108e3a92c3
+          path: upstream-coupling
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gfortran libeigen3-dev libfftw3-dev libyaml-cpp-dev ninja-build
+          python -m pip install '.[test]' ./upstream-eonmesh h5py pyyaml
+      - run: python -m pytest -q tests/test_medimg_native_1d_fork.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: retained-low-dimensional-state-chart
+          run-id: 49204212704
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: retained
+      - name: Build native fork against exact reviewed source
+        run: |
+          set -euo pipefail
+          git -C upstream-cardio1d apply --check "$PWD/upstream-coupling/patches/cardio1d-state-2515d1f1.patch"
+          git -C upstream-cardio1d apply "$PWD/upstream-coupling/patches/cardio1d-state-2515d1f1.patch"
+          python scripts/native_1d_fork/apply_overlay.py upstream-cardio1d
+          cmake -S scripts/native_1d_fork -B build-native-1d-fork -G Ninja -DCMAKE_BUILD_TYPE=Release -DEON_CARDIO1D_SOURCE_DIR="$PWD/upstream-cardio1d"
+          cmake --build build-native-1d-fork --target medimg-native-1d-fork --parallel 2
+          sha256sum build-native-1d-fork/medimg-native-1d-fork > native-1d-build.sha256
+      - name: Reuse retained evidence and validate new isolated 1D trials
+        run: |
+          set -euo pipefail
+          python scripts/native_1d_fork/audit.py retained build-native-1d-fork/medimg-native-1d-fork native-1d-forks | tee native-1d-forks-receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-retained-1d-forks
+          path: |
+            native-1d-forks/
+            native-1d-forks-receipt.json
+            native-1d-build.sha256
