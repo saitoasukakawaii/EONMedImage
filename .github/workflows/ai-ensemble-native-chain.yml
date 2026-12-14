@@ -1,0 +1,22 @@
+name: AI ensemble native chain
+on:
+  pull_request:
+    paths:
+      - 'eonmedimage/ai_pipeline/local_ensemble.py'
+      - 'eonmedimage/ai_pipeline/native_chain.py'
+      - 'tests/test_ai_ensemble_native_chain.py'
+      - '.github/workflows/ai-ensemble-native-chain.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ensemble-native-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]'
+      - run: python -m pytest -q tests/test_ai_ensemble_native_chain.py

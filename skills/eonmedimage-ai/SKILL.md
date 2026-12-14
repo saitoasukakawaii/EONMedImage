@@ -171,3 +171,9 @@ engine or reference-free prediction with clinical qualification.
 See docs/AI_LOCAL_STUDY_JOBS.md. Never submit jobs, fabricate
 reviewed inputs, repeat completed computations or publish a
 research release autonomously. Keep local evidence and identities private.
+
+## Distributed training and reviewed native workflow
+See docs/AI_FSDP_DEVELOPMENT.md, AI_MULTINODE_EDITOR.md and
+AI_ENSEMBLE_NATIVE_CHAIN.md. Preserve all completed evidence,
+abstention masks and explicit reviews. Never confuse CPU contract
+tests with FSDP2 CUDA or native medical qualification.
