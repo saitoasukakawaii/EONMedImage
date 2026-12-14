@@ -48,6 +48,7 @@ def main(argv=None):
     a=sub.add_parser('label-edit-verify'); a.add_argument('source'); a.add_argument('proposal')
     a=sub.add_parser('mpr'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('cpr'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('phase-remodeling'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('longitudinal-profile'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('section-profile'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('wall-normal'); a.add_argument('inner'); a.add_argument('outer'); a.add_argument('output'); a.add_argument('--max-ray-mm',type=float,default=15.)
@@ -71,6 +72,11 @@ def main(argv=None):
             from .vascular.cpr import reformat_spec
             meta=reformat_spec(args.spec,args.output)
             print(json.dumps({'shape':meta['shape'],'valid_pixels':meta['valid_pixels']})); return 0
+        if c=='phase-remodeling':
+            from .remodeling import measure_spec
+            report=measure_spec(args.spec,args.output)
+            status=report['registration']['status']
+            print(json.dumps({'registration':status,'rejection_reasons':report['registration']['rejection_reasons']})); return 0 if status=='RESEARCH_GATES_PASSED' else 2
         if c=='longitudinal-profile':
             from .vascular.longitudinal_profile import measure_spec
             report=measure_spec(args.spec,args.output)
