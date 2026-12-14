@@ -20,7 +20,7 @@ from eonmedimage.exchange.ale_kinematic_projection import (
     accepted_coordinates, cap_flux_audit, velocity_constraints)
 from eonmedimage.exchange.bundle import digest, dump_json
 from eonmedimage.exchange.joint_restart import (
-    audit_inventory, bind_accepted_source, domain_inventory)
+    audit_inventory, bind_accepted_source, domain_inventory, verify_cap_candidates)
 from eonmedimage.exchange.low_dimensional_state import outer_payload, one_state, zero_state
 
 SCHEMA = "eonmedimage.retained-joint-restart-candidates"
@@ -61,25 +61,6 @@ def cap_report(root, receipt, anchor, source_sha, generation):
             or _json(receipt) != {**report, "manifest_sha256":before["manifest.json"]}):
         raise ValueError("retained cap receipt/manifest mismatch")
     return report
-
-
-def verify_cap_candidates(report, data):
-    cases = report["cases"]
-    expected = {s+"_"+a for s in SCALES for a in SIGNS}
-    if set(cases) != expected:
-        raise ValueError("incomplete retained cap arms")
-    accepted = set()
-    for key, case in cases.items():
-        if case["state"] == "FLUX_KINEMATIC_CORRECTION_COMPUTED":
-            accepted.add(key)
-        elif (case["state"] != "INCOMPATIBLE_FLUX_AND_DIVERGENCE_TARGET"
-              or case.get("reason") not in ("incompatible velocity constraints",
-                                            "incompatible zero constraint row")):
-            raise ValueError("unrecognized cap arm result")
-    arrays = {k+suffix for k in accepted for suffix in ("_physical", "_solid_displacement")}
-    if set(data.files) != arrays or report["compatible_arms"] != len(accepted):
-        raise ValueError("retained cap arms/operands mismatch")
-    return accepted
 
 
 def verify_geometry(chart, a, d, candidate, disp, target, target_disp):
@@ -154,7 +135,7 @@ def run(low, ale, native0, native1, cap, destination):
     with np.load(low_chart/"operands.npz", allow_pickle=False) as low_data, \
             np.load(previous/"operands.npz", allow_pickle=False) as ale_data, \
             np.load(rc/"operands.npz", allow_pickle=False) as cap_data:
-        compatible = verify_cap_candidates(cap_rep, cap_data)
+        compatible = verify_cap_candidates(cap_rep, cap_data.files)
         for scale in SCALES:
             for sign in SIGNS:
                 arm = scale+"_"+sign
