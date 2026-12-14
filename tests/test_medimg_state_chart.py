@@ -116,3 +116,21 @@ def test_tet_data_gradient_nonsymmetric_skew():
     det,g=tet_data(p,np.array([[0,1,2,3]]))
     np.testing.assert_allclose(p.T@g[0],np.eye(3),atol=1e-14)
     np.testing.assert_allclose(g[0].sum(0),0.,atol=1e-14)
+
+
+def test_direction_audit_never_certifies_inadmissible_raw_direction():
+    z=nullspace(np.array([[1.,0.,0.]]),3)
+    raw,projected,report=z.audit_direction([1.,2.,0.])
+    assert report["state"]=="RAW_OUTSIDE_STRICT_CHART"
+    assert not report["raw_strict_chart_member"]
+    assert report["relative_projection_residual"]>1e-10
+    assert report["normalized_constraint_residual"]>1e-10
+    assert report["projected_normalized_constraint_residual"]<1e-10
+    np.testing.assert_allclose(projected,[0.,1.,0.],atol=1e-14)
+    assert np.linalg.norm(raw-projected)>0.
+    _,_,report=z.audit_direction([0.,1.,1.])
+    assert report["raw_strict_chart_member"]
+    with pytest.raises(ValueError,match="no usable strict projection"):
+        z.audit_direction([1.,0.,0.])
+    with pytest.raises(ValueError,match="strict direction tolerance"):
+        z.audit_direction([0.,1.,0.],tol=1e-5)
