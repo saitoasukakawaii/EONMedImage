@@ -163,3 +163,7 @@ Draw and confirm a planar outline on a named tear mask, inspect it in 3D and rep
 ## MEDIMG-IMAGING-10G: linked CTA and oblique tear review
 
 Load a same-grid intensity volume alongside the reviewed masks, adjust the drawing plane and inspect two live perpendicular projections. See the [linked views tutorial](docs/MEDIMG_IMAGING_10G_LINKED_TEAR.md).
+
+## MEDIMG-IMAGING-10H: assisted tear outlines
+
+Generate an editable polygon from a reviewed mask and adjust it against local CTA gradients. [Try edge snapping, restoration and explicit confirmation](docs/MEDIMG_IMAGING_10H_ASSIST.md).

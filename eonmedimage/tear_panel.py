@@ -7,6 +7,7 @@ from zipfile import BadZipFile
 import numpy as np
 
 from .surface_preview import reconstruct
+from .vascular.tear_assist import mask_outline, snap_outline
 from .vascular.tear_editor import TearEditor, SIDE, DEFAULT_POSE
 
 
@@ -52,6 +53,49 @@ def draw(st,plane,revision,initial,display):
     return pts
 
 
+def assist(st, state, name, plane, pixels):
+    editor = state["editor"]
+    history = state["history"].setdefault(name, [])
+    records = state["assist"].get(name, [])
+    a,b = st.columns(2)
+    trace = a.button("Draft from mask", key="te_trace")
+    restore = b.button("Restore prior draft", disabled=not history, key="te_restore")
+    snap = False
+    if editor.intensity is not None:
+        a,b = st.columns(2)
+        radius = a.number_input("Search radius (mm)", .01, 5., 1., step=.05, key="te_radius")
+        threshold = b.number_input("Minimum slope (units/mm)", min_value=.01, value=20., key="te_slope")
+        snap = st.button("Snap draft to CTA edges", disabled=len(pixels)<3, key="te_snap")
+    if records:
+        last = records[-1]
+        if last["method"] == "normal_gradient":
+            st.caption(f'Last snap moved {last["moved_vertices"]} vertices · '
+                       f'maximum shift {last["max_shift_mm"]:.3f} mm. Review before confirming.')
+        else:
+            st.caption("Mask draft generated. Check the boundary and drag vertices to correct it.")
+    if not (trace or snap or restore):
+        return
+    try:
+        if restore:
+            updated, steps = history.pop()
+        else:
+            if trace:
+                updated = mask_outline(plane)
+                steps = [dict(method="mask_boundary")]
+            else:
+                updated, info = snap_outline(plane, pixels, editor.intensity, radius, threshold)
+                steps = records + [dict(method="normal_gradient", **info)]
+            history.append((pixels, records))
+            del history[:-8]
+    except ValueError as exc:
+        st.warning(f"Draft unchanged. {exc}")
+        return
+    state["drafts"][name] = updated
+    state["assist"][name] = steps
+    state["revision"] = uuid4().hex
+    st.rerun()
+
+
 def render(st):
     st.subheader("Tear contour editor")
     st.caption("Start with reviewed tear and lumen masks. Optionally load a co-registered intensity volume on the same grid.")
@@ -65,7 +109,7 @@ def render(st):
         st.session_state.pop(key,None)
         try:
             st.session_state[key] = dict(path=(path,intensity),editor=TearEditor(path,intensity),
-                                         drafts={},poses={},active=None)
+                                         drafts={},poses={},history={},assist={},active=None)
         except (ValueError,TypeError,KeyError,OSError,IndexError,AttributeError,RuntimeError,
                 OverflowError,BadZipFile) as exc:
             st.error(f"Cannot load tear masks ({type(exc).__name__}). Check mask contacts and matching CTA geometry.")
@@ -117,6 +161,8 @@ def render(st):
         else:
             state["poses"][name] = requested
             state["drafts"].pop(name,None)
+            state["history"].pop(name,None)
+            state["assist"].pop(name,None)
             state["revision"] = uuid4().hex
             st.rerun()
     st.caption(f"Active plane · U {pose[0]:g}° · V {pose[1]:g}° · offset {pose[2]:g} mm")
@@ -125,8 +171,13 @@ def render(st):
     with left:
         try:
             plane = editor.plane(name,pose)
+            controls = st.container()
             pixels = draw(st,plane,state["revision"],state["drafts"].get(name,[]),display)
             state["drafts"][name] = pixels
+            if not pixels:
+                state["assist"].pop(name, None)
+            with controls:
+                assist(st, state, name, plane, pixels)
             st.caption(f"Gold = tear · teal = true lumen · orange = false lumen · purple = outside image. "
                        f"Display sampling {plane.step:.4f} mm, independent of source resolution.")
             if len(pixels)>=3:
@@ -135,6 +186,7 @@ def render(st):
                          f'· equivalent diameter {draft["equivalent_circle_diameter_mm"]:.3f} mm')
                 if st.button("Confirm reviewed outline for this tear",key="te_confirm"):
                     editor.confirm(name,pixels,pose)
+                    editor.views[name]["draft_assistance"] = state["assist"].get(name, [])
                     st.success("Confirmed for export. Source files are unchanged.")
         except ValueError as exc:
             st.warning(str(exc))
