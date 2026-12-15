@@ -48,6 +48,8 @@ def main(argv=None):
     a=sub.add_parser('label-edit-verify'); a.add_argument('source'); a.add_argument('proposal')
     a=sub.add_parser('mpr'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('cpr'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('volume-exchange'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('volume-exchange-verify'); a.add_argument('source'); a.add_argument('directory')
     a=sub.add_parser('phase-remodeling'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('longitudinal-profile'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('section-profile'); a.add_argument('spec'); a.add_argument('output')
@@ -72,6 +74,13 @@ def main(argv=None):
             from .vascular.cpr import reformat_spec
             meta=reformat_spec(args.spec,args.output)
             print(json.dumps({'shape':meta['shape'],'valid_pixels':meta['valid_pixels']})); return 0
+        if c=='volume-exchange':
+            from .io.volume_exchange import export_spec
+            report=export_spec(args.spec,args.output)
+            print(json.dumps({'status':report['status'],'formats':list(report['artifacts'])})); return 0
+        if c=='volume-exchange-verify':
+            from .io.volume_exchange import verify_files
+            print(json.dumps(verify_files(args.source,args.directory),indent=2,allow_nan=False)); return 0
         if c=='phase-remodeling':
             from .remodeling import measure_spec
             report=measure_spec(args.spec,args.output)
