@@ -62,6 +62,9 @@ def run():
         pass
     else:
         raise AssertionError('parent transform should be rejected')
+    import runpy
+    viewer = runpy.run_path(str(Path(__file__).with_name('viewer_exchange.py')))
+    viewer['run_exchange'](external)
     print('SLICER_ROUNDTRIP_PASS',slicer.app.applicationVersion,flush=True)
 
 
