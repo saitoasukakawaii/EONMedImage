@@ -90,10 +90,50 @@ def render(st, view, key, image):
              f"source polygon {signed_area(track.base[j]):.2f} mm² · "
              f"anchors {sorted(i+first for i in track.anchors)}")
     st.caption("Preview and download use applied rings only. The original masks and profile below stay "
-               "unchanged. Open ends, no global self-intersection or inter-lumen collision check.")
+               "unchanged. Open ends. The inspection JSON is available independently of mesh checks.")
     if isinstance(event,dict) and event.get("revision")==rev and uv!=track.rings[j].tolist():
         st.info("Apply or revert the pending handles before download.")
         return
     if st.checkbox("I reviewed all applied rings and the open surface.",key="track_review_"+rev):
         st.download_button("Download reviewed track JSON",json.dumps(track.export(),allow_nan=False),
                            "section-track.json","application/json",key="track_download_"+rev)
+        checked_export(st,view,track,rev)
+
+
+def checked_export(st, view, track, rev):
+    from .io.track_exchange import prepare
+    other = "false_lumen" if track.name=="true_lumen" else "true_lumen"
+    st.markdown("#### Open surface checks")
+    st.caption(f"Check both surfaces against self-intersection and each other. The comparison uses "
+               f"the original {other.replace('_',' ')} over the same stations. Contact blocks mesh "
+               "export. The inspection JSON above is separate.")
+    formats = st.multiselect("Track mesh formats",["stl","vtp"],default=["stl"],key="track_formats")
+    if not st.button("Check and prepare track ZIP",disabled=not formats,key="check_"+rev):
+        return
+    try:
+        opposite = SectionTrack(view,other,track.first,track.last)
+        data,report = prepare(track,opposite,formats)
+    except (ValueError,RuntimeError,ImportError,OSError) as exc:
+        st.error(f"Track ZIP unavailable. {exc}")
+        return
+    q = report["active_quality"]
+    st.write(f'{q["triangles"]} triangles · {q["boundary_loops"]} open ends · '
+             f'minimum mean ratio {q["minimum_mean_ratio"]:.4f} · worst face {q["worst_face"]}')
+    for group in ("checks","stl_checks"):
+        for name,result in report.get(group,{}).items():
+            if result["contact_pairs"]:
+                intervals = sorted({track.first+face//report["faces_per_interval"]
+                                    for pair in result["first_face_pairs"] for face in pair})
+                st.error(f'{group} / {name}: {result["contact_pairs"]} contact pairs. '
+                         f'Inspect intervals starting at stations {intervals}. '
+                         f'First face pairs {result["first_face_pairs"]}')
+    if report["overlap_stations"]:
+        st.error(f'Overlapping sections at stations {report["overlap_stations"]}')
+    if data is None:
+        st.warning("Mesh download blocked. Review the indicated sections and face IDs.")
+        st.download_button("Download failed check report",json.dumps(report,allow_nan=False),
+                           "track-checks.json","application/json",key="track_fail_"+rev)
+        return
+    st.success("No contacts detected. Both ends remain open.")
+    st.download_button("Download checked track ZIP",data,"section-track.zip",
+                       "application/zip",key="track_zip_"+rev)
