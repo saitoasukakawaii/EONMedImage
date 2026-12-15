@@ -29,7 +29,8 @@ def figure(layers, styles, mpr, plane=None, sign=1, frames=True):
                               name=str(mpr["view_names"][i]), hoverinfo="skip")
     fig.add_scatter3d(x=[center[0]], y=[center[1]], z=[center[2]], mode="markers",
                       marker=dict(size=4,color="#f9c949"), name="MPR center")
-    fig.update_layout(scene=dict(aspectmode="data", xaxis_title="L (mm)",
+    fig.update_layout(scene=dict(aspectmode="data", camera=dict(eye=dict(x=1.95,y=1.95,z=1.95)),
+                      xaxis_title="L (mm)",
                       yaxis_title="P (mm)", zaxis_title="S (mm)"), height=560,
                       margin=dict(l=0,r=0,t=0,b=0), legend=dict(orientation="h"),
                       uirevision="lps-preview")
@@ -60,7 +61,11 @@ def render(st, volume, mpr, prefix):
                                   key=prefix+"_color_"+item)
         opacity = right.slider("Opacity · "+item, 0., 1., .8, .05, key=prefix+"_alpha_"+item)
         styles[int(item)] = (color, opacity)
-    frames = st.checkbox("Show MPR plane outlines", True, key=prefix+"_frames")
+    # Large slice outlines can otherwise shrink a small anatomy to a few pixels.
+    field = 2*float(mpr["offset_mm"][-1])
+    extent = float(np.max(volume.spatial.spacing * volume.shape))
+    frames = st.checkbox("Show MPR plane outlines", field <= 2*extent, key=prefix+"_frames",
+                         help="Turn off to fit the selected surfaces and shared center.")
     options = ["None"] + list(map(str, mpr["view_names"]))
     cut = st.selectbox("Cut through shared center", options, key=prefix+"_cut")
     plane = options.index(cut)-1 if cut != "None" else None
@@ -76,7 +81,10 @@ def render(st, volume, mpr, prefix):
         return
     if not any(trace.type == "mesh3d" for trace in fig.data):
         st.info("All selected surfaces are outside the retained half-space.")
-    st.plotly_chart(fig, use_container_width=True, key=prefix+"_plot",
+    import inspect
+    sizing = ({"width":"stretch"} if "width" in inspect.signature(st.plotly_chart).parameters
+              else {"use_container_width":True})
+    st.plotly_chart(fig, **sizing, key=prefix+"_plot",
                     config={"displaylogo":False, "toImageButtonOptions":{"format":"png","scale":2}})
     rows = [stats for _,stats in layers.values()]
     st.caption("Full labels before display clipping. Volume uses voxel counts. Area includes "
