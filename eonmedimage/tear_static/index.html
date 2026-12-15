@@ -9,16 +9,27 @@ button:disabled{opacity:.45}
 canvas{display:block;width:min(100%,450px);height:auto;margin:auto;touch-action:none;cursor:crosshair}
 footer{padding:10px 14px;color:#bed3de}
 #count{margin-right:auto}
+section{display:flex;gap:10px;padding:0 12px 10px}
+figure{margin:0;flex:1;min-width:0}
+figure canvas{width:100%}
+figcaption{padding:6px 0;font-size:12px}
 </style>
 <header><span id="count"></span><button id="undo">Undo</button><button id="clear">Clear</button></header>
 <canvas width="802" height="802" aria-label="Tear plane contour"></canvas>
 <footer>Click to add · drag to move · right-click a vertex to delete</footer>
+<section>
+<figure><figcaption>U → / normal ↓</figcaption><canvas width="401" height="401"></canvas></figure>
+<figure><figcaption>V → / normal ↓</figcaption><canvas width="401" height="401"></canvas></figure>
+</section>
+<footer>Cyan = drawing plane · pink = draft vertex projections</footer>
 <script>
 "use strict";
 const canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d");
 const undo=document.querySelector("#undo"), clear=document.querySelector("#clear");
 const send=(type,fields)=>parent.postMessage({isStreamlitMessage:true,type:"streamlit:"+type,...fields},"*");
 let revision="",pts=[],historyStack=[],index=-1,before=null,image=null,side=401;
+const refs=document.querySelectorAll("figure canvas");
+let backgrounds=[];
 function draw(){
   if(!image)return;
   const k=canvas.width/side;
@@ -32,6 +43,16 @@ function draw(){
   pts.forEach(([x,y],i)=>{
     ctx.beginPath();ctx.arc((x+.5)*k,(y+.5)*k,7,0,Math.PI*2);
     ctx.fillStyle=i?"#ffffff":"#fa4757";ctx.fill();ctx.strokeStyle="#122739";ctx.stroke();
+  });
+  refs.forEach((ref,axis)=>{
+    const c=ref.getContext("2d"), mid=side/2;
+    c.drawImage(backgrounds[axis+1],0,0);
+    c.strokeStyle="#59e6ff";c.lineWidth=2;
+    c.beginPath();c.moveTo(0,mid);c.lineTo(side,mid);c.stroke();
+    pts.forEach(p=>{
+      c.beginPath();c.arc(p[axis]+.5,mid,5,0,Math.PI*2);
+      c.fillStyle="#ff5789";c.fill();c.strokeStyle="#122739";c.stroke();
+    });
   });
   document.querySelector("#count").textContent=pts.length+" / 256 vertices";
   undo.disabled=!historyStack.length;clear.disabled=!pts.length;
@@ -73,12 +94,19 @@ window.addEventListener("message",e=>{
   const args=e.data.args;
   if(args.revision!==revision){
     revision=args.revision;side=args.side;pts=args.initial;index=-1;historyStack=[];
-    const bytes=atob(args.data), colors=[[20,40,58],[35,172,159],[232,116,78],[242,194,73],[132,56,116]];
-    image=document.createElement("canvas");image.width=image.height=side;
-    const c=image.getContext("2d"), data=c.createImageData(side,side);
-    for(let i=0;i<bytes.length;i++)data.data.set([...colors[bytes.charCodeAt(i)],255],4*i);
-    c.putImageData(data,0,0);draw();
   }
+  backgrounds=args.images.map(encoded=>{
+    const bytes=atob(encoded), layer=document.createElement("canvas");
+    layer.width=layer.height=side;
+    const c=layer.getContext("2d"), data=c.createImageData(side,side);
+    for(let i=0;i<side*side;i++){
+      for(let k=0;k<3;k++)data.data[4*i+k]=bytes.charCodeAt(3*i+k);
+      data.data[4*i+3]=255;
+    }
+    c.putImageData(data,0,0);
+    return layer;
+  });
+  image=backgrounds[0];draw();
   send("setFrameHeight",{height:document.body.scrollHeight+2});
 });
 new ResizeObserver(()=>send("setFrameHeight",{height:document.body.scrollHeight+2})).observe(document.body);

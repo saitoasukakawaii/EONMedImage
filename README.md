@@ -159,3 +159,7 @@ In Local segmentation editor enable surface picking and **Draw continuous stroke
 ## MEDIMG-IMAGING-10F: tear contour editor
 
 Draw and confirm a planar outline on a named tear mask, inspect it in 3D and reproduce the measurements from the downloaded specification. See the [two-opening example](docs/MEDIMG_IMAGING_10F_TEAR_EDITOR.md).
+
+## MEDIMG-IMAGING-10G: linked CTA and oblique tear review
+
+Load a same-grid intensity volume alongside the reviewed masks, adjust the drawing plane and inspect two live perpendicular projections. See the [linked views tutorial](docs/MEDIMG_IMAGING_10G_LINKED_TEAR.md).

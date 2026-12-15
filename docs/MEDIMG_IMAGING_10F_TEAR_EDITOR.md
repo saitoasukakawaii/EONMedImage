@@ -22,6 +22,6 @@ The new report should match the inspection file's `report` field for unchanged i
 
 ## Interpretation and limits
 
-The 401 × 401 view samples labels by nearest voxel on a plane through the tear centroid perpendicular to the line between lumen contact centroids. The canvas uses physical spacing and displays no source CTA intensities. Truncation, coincident contact centroids or missing tear samples prevent drawing. A valid draft has 3–256 vertices, stays inside image support, forms a simple polygon and covers at least one selected tear sample. This overlap check cannot establish anatomical accuracy.
+The 401 × 401 view samples labels by nearest voxel on a plane through the tear centroid perpendicular to the line between lumen contact centroids. The canvas uses physical spacing. See [linked views](MEDIMG_IMAGING_10G_LINKED_TEAR.md) for optional CTA display and plane adjustments. Truncation, coincident contact centroids or missing tear samples prevent drawing. A valid draft has 3–256 vertices, stays inside image support, forms a simple polygon and covers at least one selected tear sample. This overlap check cannot establish anatomical accuracy.
 
 Voxel face contact areas and a hand-drawn planar area can differ. Neither measures effective flow area. The geometric direction does not indicate blood flow. This research tool requires existing reviewed masks and has no clinical validation.
