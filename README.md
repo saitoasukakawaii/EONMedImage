@@ -139,3 +139,7 @@ Install `.[gui,medical]` and enable **Show 3D segmentation** in Linked MPR viewe
 ## MEDIMG-IMAGING-10A: vessel section explorer
 
 In the local workbench choose **Vessel section explorer** to inspect named 3D surfaces, centerline-normal mask sections and linked area and equivalent diameter profiles. [Try the synthetic curved vessel and reversible path adjustments](docs/MEDIMG_IMAGING_10A_EXPLORER.md).
+
+## MEDIMG-IMAGING-10B: verified full-label surface downloads
+
+Use **Export full 3D surfaces** in the vessel section explorer, linked MPR or segmentation editor. Each selected label has its own OBJ, STL or VTP file and a shared LPS/mm manifest. See [surface exchange and replay](docs/MEDIMG_IMAGING_10B_SURFACES.md) for CLI commands, precision and quality limits.
