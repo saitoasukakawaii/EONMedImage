@@ -1,0 +1,145 @@
+"""Terminal cuts and reversible port closures on one labelled vascular tree."""
+import numpy as np
+
+from skimage.measure import points_in_poly
+
+from ..reconstruction import Surface, _closed_vertex_links, clip_plane, to_vtk
+
+
+def terminals(report, inset_mm):
+    if not report or type(inset_mm) not in (int,float) or not np.isfinite(inset_mm) or inset_mm<=0:
+        raise ValueError("Extract paths and choose a positive inset.")
+    ports = []
+    for node in report["nodes"]:
+        root = node["is_source"]
+        if root and node["child_count"]!=1:
+            raise ValueError("Source must have a distinct trunk before the first junction.")
+        if not root and node["child_count"]:
+            continue
+        key = "start" if root else "end"
+        segment, = [s for s in report["segments"] if s[key]==node["id"]]
+        p = np.asarray(segment["points"],float)
+        if not root:
+            p = p[::-1]
+        s = np.r_[0.,np.cumsum(np.linalg.norm(np.diff(p,axis=0),axis=1))]
+        if inset_mm*1.5 >= s[-1]:
+            raise ValueError(f'Shorten inset at node {node["id"]}.')
+        # Estimate the terminal axis over multiple steps of the voxel staircase.
+        samples = np.array([np.interp(inset_mm*np.array([.5,1.,1.5]),s,x) for x in p.T]).T
+        n = samples[0]-samples[2]
+        if np.linalg.norm(n)<1e-8:
+            raise ValueError("Unresolved terminal direction.")
+        n /= np.linalg.norm(n)
+        ports.append(dict(id=len(ports)+1,node_id=node["id"],name=node["target"] or "Source",
+                          role="inlet" if root else "outlet",origin_lps_mm=samples[1].tolist(),
+                          outward_lps=n.tolist()))
+    return ports
+
+
+def _cap(mesh, loop, normal):
+    from .contours import signed_area, _validate_polygon
+
+    if len(loop)>2048:
+        raise ValueError("Port exceeds the 2048-vertex triangulation limit.")
+    u = np.cross(normal,np.eye(3)[np.argmin(abs(normal))])
+    u /= np.linalg.norm(u)
+    xy = (mesh.points[loop]-mesh.points[loop[0]]) @ np.column_stack([u,np.cross(normal,u)])
+    _validate_polygon(xy)
+    area = signed_area(xy)
+    if area<0:
+        loop,xy = loop[::-1],xy[::-1]
+    # Cut convex ears without discarding collinear vertices shared with the wall.
+    def cross(a,b):
+        return a[...,0]*b[...,1]-a[...,1]*b[...,0]
+    ids = np.arange(len(loop))
+    triangles = []
+    while len(ids)>3:
+        ring = xy[ids]
+        turn = cross(ring-np.roll(ring,1,axis=0),np.roll(ring,-1,axis=0)-ring)
+        for i in np.argsort(-turn):
+            if turn[i]<=1e-10:
+                raise ValueError("Degenerate cap. Adjust the inset.")
+            abc = ids[[(i-1)%len(ids),i,(i+1)%len(ids)]]
+            a,b,c = xy[abc]
+            inside = ((cross(b-a,ring-a)>=-1e-10) & (cross(c-b,ring-b)>=-1e-10)
+                      & (cross(a-c,ring-c)>=-1e-10))
+            if inside.sum()==3:
+                triangles.append(loop[abc])
+                ids = np.delete(ids,i)
+                break
+        else:
+            raise ValueError("Cannot find a valid cap ear.")
+    triangles.append(loop[ids])
+    f = np.array(triangles)
+    a,b,c = mesh.points[f].transpose(1,0,2)
+    signed = np.cross(b-a,c-a) @ normal
+    if np.any(signed<=1e-12) or not np.isclose(signed.sum()/2,abs(area),rtol=1e-9):
+        raise ValueError("Inconsistent cap orientation. Adjust the inset.")
+    return f,abs(float(area))
+
+
+class BranchPorts:
+    def __init__(self, editor, inset_mm):
+        self.report = editor.report
+        self.inset = inset_mm
+        self.ports = terminals(self.report,inset_mm)
+        mesh = editor.mesh()
+        if mesh.quality()["components"]!=1:
+            raise ValueError("Isolate a single connected vessel label.")
+        _closed_vertex_links(mesh)
+        for port in self.ports:
+            normal = np.array(port["outward_lps"])
+            origin = np.array(port["origin_lps_mm"])
+            # Move off exact vertex ties, recording the actual plane used.
+            distance = (mesh.points-origin) @ normal
+            if np.min(np.abs(distance))<1e-5:
+                origin = origin+normal*1e-4
+            port["origin_lps_mm"] = origin.tolist()
+            for node in self.report["nodes"]:
+                side = (np.array(node["point_lps_mm"])-origin) @ normal
+                if (side if node["id"]==port["node_id"] else -side)<=1e-6:
+                    raise ValueError(f'Cut at port {port["id"]} would remove another node or miss its seed.')
+            for segment in self.report["segments"]:
+                side = (np.asarray(segment["points"])-origin) @ normal
+                if port["node_id"] not in (segment["start"],segment["end"]):
+                    if np.any(side>=-1e-6):
+                        raise ValueError("Cut intersects another centerline segment.")
+                else:
+                    signs = side[np.abs(side)>1e-6]>0
+                    if np.count_nonzero(signs[1:]!=signs[:-1])!=1:
+                        raise ValueError("Plane crosses a terminal segment more than once.")
+            mesh = clip_plane(mesh,origin,-normal)
+            if mesh.quality()["components"]!=1 or len(mesh.boundary_loops())!=port["id"]:
+                raise ValueError("Ambiguous cut. Shorten the inset or revise terminal seeds.")
+        self.wall = mesh
+        self.caps = {}
+        loops = mesh.boundary_loops()
+        for port in self.ports:
+            n = np.array(port["outward_lps"])
+            o = np.array(port["origin_lps_mm"])
+            matches = [i for i,l in enumerate(loops) if np.max(np.abs((mesh.points[l]-o)@n))<1e-5]
+            if len(matches)!=1:
+                raise ValueError("Intersecting or ambiguous port planes. Review the seeds.")
+            loop = loops.pop(matches[0])
+            axes = np.delete(np.eye(3),np.argmax(abs(n)),axis=0)
+            if not points_in_poly([o @ axes.T],mesh.points[loop] @ axes.T)[0]:
+                raise ValueError("Cut does not surround the terminal path.")
+            faces,area = _cap(mesh,loop,n)
+            self.caps[port["id"]] = faces
+            port.update(area_mm2=area,loop=loop.tolist(),perimeter_mm=float(np.linalg.norm(
+                mesh.points[loop]-mesh.points[np.roll(loop,1)],axis=1).sum()))
+        closed,_ = self.surface(list(self.caps))
+        _closed_vertex_links(closed)
+        if closed.quality()["signed_volume_mm3"]<=0:
+            raise ValueError("Invalid closed orientation.")
+
+    def surface(self, selected):
+        if (any(type(i) is not int or i not in self.caps for i in selected)
+                or len(set(selected))!=len(selected)):
+            raise ValueError("Select distinct known port IDs.")
+        faces = [self.wall.faces]+[self.caps[i] for i in sorted(selected)]
+        tags = np.repeat([0]+sorted(selected),[len(f) for f in faces])
+        mesh = Surface(self.wall.points,np.vstack(faces))
+        if len(mesh.boundary_loops())!=len(self.ports)-len(selected):
+            raise ValueError("Unexpected boundary count.")
+        return mesh,tags

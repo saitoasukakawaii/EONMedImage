@@ -179,3 +179,7 @@ Check an edited section track for folds, self-contact and contact with the origi
 ## MEDIMG-IMAGING-10K: paired lumen editing
 
 Edit both lumina on the same path, inspect contact while dragging, and check both applied surfaces after propagation. [Paired editing, area-preserving smoothing and correction rollback](docs/MEDIMG_IMAGING_10K_PAIRED.md).
+
+## MEDIMG-IMAGING-10L: branch surfaces and selectable caps
+
+Reconstruct terminal ports from an isolated label and its seeded tree. Inspect cuts, assign one inlet, choose caps and export labelled VTP. [Bifurcation tutorial and limits](docs/MEDIMG_IMAGING_10L_PORTS.md).

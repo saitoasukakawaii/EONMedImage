@@ -69,7 +69,7 @@ def _stl(mesh, label):
     return data, error
 
 
-def _vtp(mesh, label):
+def _vtp(mesh, label, *, face_ids=None):
     try:
         from vtkmodules.vtkIOXML import vtkXMLPolyDataWriter, vtkXMLPolyDataReader
         from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
@@ -80,6 +80,12 @@ def _vtp(mesh, label):
     arr = numpy_to_vtk(ids,deep=True)
     arr.SetName("LabelID")
     poly.GetCellData().SetScalars(arr)
+    if face_ids is not None:
+        face_ids = np.asarray(face_ids,dtype=np.int32)
+        _require(face_ids.shape==(len(mesh.faces),), "Expected one ID per triangle.")
+        regions = numpy_to_vtk(face_ids,deep=True)
+        regions.SetName("ModelFaceID")
+        poly.GetCellData().AddArray(regions)
     writer = vtkXMLPolyDataWriter()
     writer.SetInputData(poly)
     writer.SetDataModeToBinary()
@@ -98,6 +104,10 @@ def _vtp(mesh, label):
     _require(not reader.GetErrorCode() and np.array_equal(check.points,mesh.points)
              and np.array_equal(check.faces,mesh.faces) and tags.dtype == ids.dtype
              and np.array_equal(tags,ids), "VTP geometry or label mismatch")
+    if face_ids is not None:
+        regions = result.GetCellData().GetArray("ModelFaceID")
+        _require(regions is not None and np.array_equal(vtk_to_numpy(regions),face_ids),
+                 "VTP face ID mismatch")
     return data, 0.
 
 

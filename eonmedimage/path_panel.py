@@ -129,3 +129,6 @@ def render(st):
                "distance transform, not a measured lumen radius. Review before reuse.")
     st.download_button("Download centerline proposal",json.dumps(report,allow_nan=False),
                        "centerlines.json","application/json",key="branch_download")
+    if st.checkbox("Reconstruct branch ports",key="branch_enable_ports"):
+        from .branch_panel import render as render_ports
+        render_ports(st,editor)
