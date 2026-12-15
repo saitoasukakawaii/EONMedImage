@@ -1,5 +1,6 @@
 """Mask-guided propagation of reviewed-path section edits in transported UV frames."""
 import numpy as np
+from ..backend import native
 from skimage.draw import polygon
 from skimage.measure import find_contours, approximate_polygon
 
@@ -20,7 +21,8 @@ def _ring(region, step, previous):
     ring = resample_contour((curve - len(region)//2)*step, COUNT)
     if previous is not None:
         a, b = previous-previous.mean(axis=0), ring-ring.mean(axis=0)
-        shift = min(range(COUNT), key=lambda k: np.linalg.norm(a-np.roll(b,k,axis=0)))
+        shift = (native.shift(a,b) if native is not None else
+                 min(range(COUNT),key=lambda k: np.linalg.norm(a-np.roll(b,k,axis=0))))
         ring = np.roll(ring,shift,axis=0)
     return ring
 
@@ -82,9 +84,12 @@ class SectionTrack:
                 raise ValueError(f"Station {j+self.first}: {exc}") from exc
             world.append(f.world(ring))
         # Keep exact handle correspondence, including at edited sections.
-        a = np.arange((len(rings)-1)*COUNT)
-        b = a + 1 - COUNT*((a+1)%COUNT==0)
-        faces = np.vstack([np.c_[a,b,b+COUNT], np.c_[a,b+COUNT,a+COUNT]])
+        if native is not None:
+            faces = native.stitch(len(rings),COUNT)
+        else:
+            a = np.arange((len(rings)-1)*COUNT)
+            b = a + 1 - COUNT*((a+1)%COUNT==0)
+            faces = np.vstack([np.c_[a,b,b+COUNT], np.c_[a,b+COUNT,a+COUNT]])
         mesh = Surface(np.vstack(world), faces)
         quality = mesh.quality()
         if quality["components"]!=1 or quality["nonmanifold_edges"] or len(mesh.boundary_loops())!=2:

@@ -1,6 +1,7 @@
 """Reversible edits screened against the other applied lumen."""
 from copy import copy
 import numpy as np
+from ..backend import native
 
 from .contours import signed_area
 from .track_quality import audit
@@ -19,8 +20,11 @@ def smooth_station(track, opposite, index, strength):
     j = index-track.first
     ring = track.rings[j]
     center = ring.mean(axis=0)
-    average = (np.roll(ring,1,axis=0)+np.roll(ring,-1,axis=0))/2
-    proposal = ring + strength*(average-ring)
+    if native is not None:
+        proposal = native.laplacian(ring,strength)
+    else:
+        average = (np.roll(ring,1,axis=0)+np.roll(ring,-1,axis=0))/2
+        proposal = ring + strength*(average-ring)
     area = signed_area(proposal)
     if area <= 0:
         raise ValueError("Smoothing would invert the ring.")

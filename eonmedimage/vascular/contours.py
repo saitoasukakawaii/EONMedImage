@@ -1,6 +1,7 @@
 """Parallel-transport section frames, physical image reslices and contour extraction."""
 from dataclasses import dataclass
 import numpy as np
+from ..backend import native
 from scipy.ndimage import map_coordinates
 from skimage.measure import find_contours
 from .paths import VesselPath
@@ -51,7 +52,12 @@ def reslice(volume,frame,half_width_mm,step_mm):
     grid=np.arange(-n,n+1)*step_mm
     uv=np.stack(np.meshgrid(grid,grid,indexing='ij'),axis=-1)
     ijk=volume.spatial.index(frame.world(uv))
-    data=map_coordinates(volume.data.astype(float),np.moveaxis(ijk,-1,0),order=1 if volume.kind=='intensity' else 0,mode='constant',cval=0)
+    if native is not None and volume.kind=="intensity":
+        valid = ((ijk>=0)&(ijk<=np.asarray(volume.shape)-1)).all(axis=-1)
+        data = np.zeros(ijk.shape[:2],float)
+        data[valid] = native.linear(np.require(volume.data,requirements=["C","A"]),ijk[valid])
+    else:
+        data=map_coordinates(volume.data.astype(float),np.moveaxis(ijk,-1,0),order=1 if volume.kind=='intensity' else 0,mode='constant',cval=0)
     return grid,data
 
 
@@ -105,7 +111,8 @@ def loft(section_frames,contours,n=64):
         ring=frame.world(resample_contour(uv,n))
         if rings:
             prev=rings[-1]; pa=prev-prev.mean(axis=0); ra=ring-ring.mean(axis=0)
-            shift=min(range(n),key=lambda k:np.linalg.norm(pa-np.roll(ra,k,axis=0)))
+            shift=(native.shift(pa,ra) if native is not None and n<=4096 else
+                   min(range(n),key=lambda k:np.linalg.norm(pa-np.roll(ra,k,axis=0))))
             ring=np.roll(ring,shift,axis=0)
         rings.append(ring)
     faces=[]

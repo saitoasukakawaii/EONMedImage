@@ -1,6 +1,7 @@
 """Orthographic front-surface selection on a single native label."""
 import math
 import numpy as np
+from .backend import native
 
 
 def view_geometry(mesh):
@@ -88,8 +89,12 @@ def pick_stroke(volume, mesh, label, revision, event):
     xy = projected[mesh.faces,:2]
     lo,hi = xy.min(axis=1)-1e-10,xy.max(axis=1)+1e-10
     indices = []
-    for x,y in samples:
-        keep = (lo[:,0]<=x)&(hi[:,0]>=x)&(lo[:,1]<=y)&(hi[:,1]>=y)
+    hits = native.picks(lo,hi,samples) if native is not None else None
+    for i,(x,y) in enumerate(samples):
+        if hits is None:
+            keep = (lo[:,0]<=x)&(hi[:,0]>=x)&(lo[:,1]<=y)&(hi[:,1]>=y)
+        else:
+            keep = np.asarray(hits[i],dtype=np.intp)
         result = _hit(volume,mesh,label,projected,mesh.faces[keep],x,y)
         point = result["index_xyz"]
         if indices and max(abs(a-b) for a,b in zip(indices[-1],point))>1:

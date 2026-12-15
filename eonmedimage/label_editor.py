@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from .backend import native
 
 from .core.image import ImageVolume
 from .io.volume import read_volume
@@ -101,15 +102,17 @@ class LabelSession:
         lo = np.floor(np.maximum(c-extent,0)).astype(np.intp)
         hi = np.ceil(np.minimum(c+extent,bound)).astype(np.intp)+1
         sl = tuple(slice(int(a),int(b)) for a,b in zip(lo,hi))
-        g = np.ogrid[sl]
-        d = [a-x for a,x in zip(g,c)]
         with np.errstate(over="ignore",invalid="ignore"):
             scaled = sp.matrix/radius_mm
             if not np.isfinite(scaled).all():
                 raise ValueError("brush numeric range exceeded")
-            distance = sum((sum(scaled[i,j]*d[j] for j in range(3)))**2
-                           for i in range(3))
-        within = distance<=1.+32*np.finfo(float).eps
+            if native is not None:
+                within = native.stroke(tuple(hi-lo), c-lo, scaled, (0.,0.,0.), 1.)
+            else:
+                d = [a-x for a,x in zip(np.ogrid[sl],c)]
+                distance = sum((sum(scaled[i,j]*d[j] for j in range(3)))**2
+                               for i in range(3))
+                within = distance<=1.+32*np.finfo(float).eps
         old_value = np.asarray(old,dtype=self._data.dtype)
         match = within & (self._data[sl]==old_value)
         count = int(match.sum())
@@ -168,9 +171,12 @@ class LabelSession:
             if work > 16_000_000 or np.prod(hi-lo)>1_000_000:
                 raise ValueError("Stroke work limit exceeded. Reduce radius or stroke length.")
             sl = tuple(slice(i,j) for i,j in zip(lo,hi))
+            vector = grid.matrix @ (b-a)
+            if native is not None:
+                selected[sl] |= native.stroke(tuple(hi-lo),a-lo,grid.matrix,vector,radius_mm)
+                continue
             offsets = np.ogrid[sl]
             delta = [g-x for g,x in zip(offsets,a)]
-            vector = grid.matrix @ (b-a)
             local = [sum(grid.matrix[i,j]*delta[j] for j in range(3)) for i in range(3)]
             length2 = vector @ vector
             t = np.clip(sum(x*y for x,y in zip(local,vector))/length2,0,1) if length2 else 0.

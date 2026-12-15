@@ -1,5 +1,6 @@
 """Bounded floating-point contact screening for paired, open lumen tracks."""
 import numpy as np
+from ..backend import native
 from skimage.measure import points_in_poly
 
 from .section_track import COUNT
@@ -10,6 +11,8 @@ MAX_PAIRS = 300_000
 
 def _sat(a, b):
     """Separating axes for triangles, including coplanar and segment cases."""
+    if native is not None:
+        return native.sat(a,b,EPS_MM)
     u = np.roll(a,-1,axis=1)-a
     v = np.roll(b,-1,axis=1)-b
     n = np.cross(u[:,0],u[:,1])[:,None,:]
@@ -55,6 +58,26 @@ def _self_hits(mesh, i, j):
     return hits
 
 
+def _candidates(a,lo,hi,same):
+    low, high = a.min(1), a.max(1)
+    if native is not None:
+        pairs = native.pairs(low,high,lo,hi,same,MAX_PAIRS)
+        yield pairs[:,0],pairs[:,1]
+        return
+    for start in range(0,len(a),64):
+        sl = slice(start,start+64)
+        overlap = np.ones((len(a[sl]),len(lo)),bool)
+        for k in range(3):
+            overlap &= low[sl,k,None] <= hi[:,k]
+            overlap &= high[sl,k,None] >= lo[:,k]
+        i,j = np.nonzero(overlap)
+        i += start
+        if same:
+            keep = i<j
+            i,j = i[keep],j[keep]
+        yield i,j
+
+
 def contacts(mesh, other=None):
     """Triangle IDs and counts. Never treat an exhausted budget as a pass."""
     target = mesh if other is None else other
@@ -62,17 +85,7 @@ def contacts(mesh, other=None):
     lo,hi = b.min(1)-EPS_MM,b.max(1)+EPS_MM
     total = candidates = 0
     examples = []
-    for start in range(0,len(a),64):
-        batch = a[start:start+64]
-        overlap = np.ones((len(batch),len(b)),bool)
-        for k in range(3):
-            overlap &= batch[:,:,k].min(1)[:,None] <= hi[:,k]
-            overlap &= batch[:,:,k].max(1)[:,None] >= lo[:,k]
-        i,j = np.nonzero(overlap)
-        i += start
-        if other is None:
-            keep = i<j
-            i,j = i[keep],j[keep]
+    for i,j in _candidates(a,lo,hi,other is None):
         candidates += len(i)
         if candidates > MAX_PAIRS:
             raise ValueError("Too many candidate pairs. Shorten the station range.")
