@@ -171,3 +171,7 @@ Generate an editable polygon from a reviewed mask and adjust it against local CT
 ## MEDIMG-IMAGING-10I: lumen contour propagation
 
 In **Vessel section explorer**, trace a contiguous segment of one lumen, edit cross-sections and reconstruct an open triangle surface. See the [curved vessel walkthrough](docs/MEDIMG_IMAGING_10I_TRACK.md).
+
+## MEDIMG-IMAGING-10J: open lumen surface checks and exchange
+
+Check an edited section track for folds, self-contact and contact with the original opposite lumen. [Inspect failures or export checked STL and VTP files](docs/MEDIMG_IMAGING_10J_QUALITY.md).

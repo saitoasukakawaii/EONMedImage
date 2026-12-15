@@ -23,3 +23,5 @@ The editor simplifies each half-label contour, resamples 32 perimeter points and
 The file contains LPS coordinates in millimetres, source mask hashes, the path, ring coordinates, anchor flags and zero-based triangle indices. Two triangles connect each pair of corresponding edges. Eleven sections produce 352 vertices and 640 triangles with two open ends. Polygon areas can differ from the original pixel-count measurements.
 
 Review correspondence carefully near bends and rapid shape changes. The checks cover polygon validity, overlap with the selected label and open surface topology. They do not exclude global surface intersections, collisions with other labels or incorrect anatomical correspondence. No branch merging, capping or clinical validation is provided.
+
+For a separate contact screen and mesh download after review, see [open surface checks](MEDIMG_IMAGING_10J_QUALITY.md).
