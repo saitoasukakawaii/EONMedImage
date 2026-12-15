@@ -143,3 +143,7 @@ In the local workbench choose **Vessel section explorer** to inspect named 3D su
 ## MEDIMG-IMAGING-10B: verified full-label surface downloads
 
 Use **Export full 3D surfaces** in the vessel section explorer, linked MPR or segmentation editor. Each selected label has its own OBJ, STL or VTP file and a shared LPS/mm manifest. See [surface exchange and replay](docs/MEDIMG_IMAGING_10B_SURFACES.md) for CLI commands, precision and quality limits.
+
+## MEDIMG-IMAGING-10C: pick a 3D brush center
+
+In **Local segmentation editor**, isolate a foreground label, click its visible surface and check the snapped voxel in the linked slices. Apply the existing guarded brush explicitly. See the [local WebGL picker walkthrough](docs/MEDIMG_IMAGING_10C_PICKER.md).

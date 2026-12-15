@@ -20,6 +20,9 @@ def generate(root):
                  flap=inside & (np.abs(u-wall)<=.3))
     for name, data in masks.items():
         write_volume(ImageVolume(data,spatial,"mask"),root/(name+".npz"))
+    labels = sum(masks[name].astype(np.uint8)*value for name,value in
+                 (("true_lumen",1),("false_lumen",2),("flap",4)))
+    write_volume(ImageVolume(labels,spatial,"label"),root/"labels.npz")
     points = [[3*np.sin(k/15),0,k] for k in range(5,56)]
     paths = dict(coordinate_system="LPS",units="mm",paths=[dict(points=points)])
     spec = dict(masks={k:k+".npz" for k in masks}, paths="paths.json",path_index=0,
