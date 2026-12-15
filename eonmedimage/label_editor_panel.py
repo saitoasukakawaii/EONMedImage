@@ -74,13 +74,28 @@ def render(st):
             st.caption(f"Only voxels with label {old} can change.")
     else:
         old=st.text_input("Change only old label",value="0",key="le_old")
-    new=st.text_input("To new label",value="1",key="le_new")
+    erase=st.checkbox("Eraser · set matching voxels to 0",key="le_erase")
+    new="0" if erase else st.text_input("To new label",value="1",key="le_new")
     try:
         center=[float(x) for x in raw.split()] if raw.strip() else default.tolist()
         if target:
             center=target["center_lps_mm"]
-        if st.button("Apply guarded 3D brush",key="le_apply",disabled=picking and target is None):
-            session.brush(center,radius,int(old),int(new))
+        stroke=target and target.get("indices_xyz")
+        blocked=picking and target is None
+        if stroke:
+            try:
+                preview=session.stroke(stroke,radius,int(old),int(new),preview=True)
+                st.info(f"Stroke preview · {len(stroke)} centers · {preview['changed_voxels']} unique voxels · {old} → {new}")
+                if preview["clipped_at_voxel_centers"]:
+                    st.warning("Brush reaches beyond the image boundary.")
+            except (ValueError,OverflowError) as exc:
+                st.warning(str(exc))
+                blocked=True
+        if st.button("Apply guarded 3D brush",key="le_apply",disabled=blocked):
+            if stroke:
+                session.stroke(stroke,radius,int(old),int(new))
+            else:
+                session.brush(center,radius,int(old),int(new))
             if picking: st.rerun()
         if st.button("Undo stroke",key="le_undo",disabled=not session.can_undo):
             session.undo()

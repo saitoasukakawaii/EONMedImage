@@ -122,12 +122,70 @@ class LabelSession:
         event = {"action":"brush","center_lps_mm":center.tolist(),"radius_mm":float(radius_mm),
                  "from":str(old),"to":str(new),"changed_voxels":count,
                  "clipped_at_voxel_centers":bool(np.any(c-extent < -tol) or np.any(c+extent > bound+tol))}
+        return self._commit(flat,old,new,event)
+
+    def _commit(self,flat,old,new,event):
         self._data.ravel()[flat] = new
         self._undo.append((flat,old,new,len(self._events)))
         self._redo.clear()
-        self._edited+=count
+        self._edited+=len(flat)
         self._events.append(event)
         return json.loads(json.dumps(event,allow_nan=False))
+
+    def stroke(self, indices_xyz, radius_mm, old, new, *, preview=False):
+        """Sweep a physical sphere along adjacent native voxel centers, once per voxel."""
+        self._room()
+        if (not isinstance(indices_xyz,list) or not 1 <= len(indices_xyz) <= 256
+                or any(not isinstance(p,list) or len(p)!=3 or any(
+                    type(x) is not int or not 0<=x<n for x,n in zip(p,self._data.shape))
+                       for p in indices_xyz)):
+            raise ValueError("Expected 1–256 in-volume voxel centers.")
+        if (type(radius_mm) not in (float,int) or not 0 < radius_mm <= 1000
+                or type(old) is not int or type(new) is not int or old == new
+                or old not in self._allowed or new not in self._allowed or old == 0):
+            raise ValueError("Choose distinct permitted labels and a positive radius.")
+        # Bound the serialized Unicode receipt as well as the per-operation work.
+        if sum(len(e.get("indices_xyz",[])) for e in self._events)+len(indices_xyz)>4096:
+            raise ValueError("Session stroke sample limit exceeded.")
+        points = np.asarray(indices_xyz,dtype=np.intp)
+        if np.any(np.abs(np.diff(points,axis=0))>1):
+            raise ValueError("Surface jump detected. Use a shorter stroke or rotate the view.")
+        if not np.all(self._data[tuple(points.T)] == np.asarray(old,dtype=self._data.dtype)):
+            raise ValueError("Every center must match the selected source label.")
+        grid = self._source.spatial
+        bound = np.asarray(self._data.shape)-1
+        extent = radius_mm*np.linalg.norm(np.linalg.inv(grid.matrix),axis=1)
+        if not np.isfinite(extent).all() or not np.isfinite(grid.matrix/radius_mm).all():
+            raise ValueError("Invalid stroke scale.")
+        clipped = bool(np.any(points.min(axis=0)-extent < 0) or np.any(points.max(axis=0)+extent > bound))
+        selected = np.zeros(self._data.shape,bool)
+        work = 0
+        # Distance to the closest point of each closed segment, in LPS mm.
+        for a,b in zip(points, points[1:] if len(points)>1 else points):
+            lo = np.floor(np.maximum(np.minimum(a,b)-extent,0)).astype(np.intp)
+            hi = np.ceil(np.minimum(np.maximum(a,b)+extent,bound)).astype(np.intp)+1
+            work += int(np.prod(hi-lo))
+            if work > 16_000_000 or np.prod(hi-lo)>1_000_000:
+                raise ValueError("Stroke work limit exceeded. Reduce radius or stroke length.")
+            sl = tuple(slice(i,j) for i,j in zip(lo,hi))
+            offsets = np.ogrid[sl]
+            delta = [g-x for g,x in zip(offsets,a)]
+            vector = grid.matrix @ (b-a)
+            local = [sum(grid.matrix[i,j]*delta[j] for j in range(3)) for i in range(3)]
+            length2 = vector @ vector
+            t = np.clip(sum(x*y for x,y in zip(local,vector))/length2,0,1) if length2 else 0.
+            distance = sum(((x-t*y)/radius_mm)**2 for x,y in zip(local,vector))
+            selected[sl] |= distance <= 1.+32*np.finfo(float).eps
+        selected &= self._data == np.asarray(old,dtype=self._data.dtype)
+        count = int(selected.sum())
+        if not count or self._edited+count > self._max_edits:
+            raise ValueError("Stroke exceeds cumulative voxel edit budget.")
+        event = dict(action="stroke",indices_xyz=points.tolist(),radius_mm=float(radius_mm),
+                     changed_voxels=count,clipped_at_voxel_centers=clipped,
+                     **{"from":str(old),"to":str(new)})
+        if preview:
+            return event
+        return self._commit(np.flatnonzero(selected),old,new,event)
 
     def undo(self):
         self._room()
@@ -188,6 +246,9 @@ def replay(labels, report):
         if event.get("action")=="brush":
             session.brush(event["center_lps_mm"],event["radius_mm"],
                           _label_id(event["from"]),_label_id(event["to"]))
+        elif event.get("action")=="stroke":
+            session.stroke(event["indices_xyz"],event["radius_mm"],
+                           _label_id(event["from"]),_label_id(event["to"]))
         elif event.get("action")=="undo":
             session.undo()
         elif event.get("action")=="redo":
