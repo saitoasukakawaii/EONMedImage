@@ -65,3 +65,6 @@ def render(st):
     row = st.slider("Pixel row",0,side-1,side//2,key=f"mpr_row_{side}")
     col = st.slider("Pixel column",0,side-1,side//2,key=f"mpr_col_{side}")
     st.json(pixel_info(data,int(view),int(row),int(col)))
+    if overlay is not None:
+        from .surface_panel import render as render_surfaces
+        render_surfaces(st, overlay, data, "mpr3d")
