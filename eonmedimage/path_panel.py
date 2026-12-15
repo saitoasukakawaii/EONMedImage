@@ -34,6 +34,37 @@ def scene(editor,mesh):
     return fig
 
 
+def automatic_seeds(st,editor):
+    with st.expander("Suggest terminal seeds from the mask"):
+        st.caption("Thin one connected label. Exclude short terminal runs in one pass. "
+                   "Short real branches may also be excluded. Review all endpoints.")
+        threshold = st.number_input("Minimum terminal length (mm)",min_value=0.,value=0.,step=.5,
+                                    key="branch_minimum")
+        if st.button("Find skeleton endpoints",key="branch_propose"):
+            try:
+                editor.propose_seeds(threshold)
+            except ValueError as exc:
+                st.warning(str(exc))
+        report = editor.proposal
+        if not report or threshold!=report["minimum_length_mm"]:
+            return
+        ends = report["endpoints"]
+        st.write(f'{len(ends)} proposed terminals · {len(report["excluded"])} excluded · '
+                 f'{report["junction_voxels"]} junction voxels')
+        st.dataframe([{"Terminal":str(i+1) if i<len(ends) else "Excluded",
+                       "LPS mm":str(np.round(r["point_lps_mm"],3).tolist()),
+                       "Length mm":r["terminal_length_mm"]}
+                      for i,r in enumerate(ends+report["excluded"])],hide_index=True)
+        root = st.selectbox("Source terminal",list(range(1,len(ends)+1)),index=None,
+                            key=f"root_{editor.source_hash}_{editor.label}_{threshold}")
+        if st.button("Replace seeds with reviewed endpoints",key="branch_accept",disabled=root is None):
+            try:
+                editor.apply_seeds(root-1)
+                st.rerun()
+            except ValueError as exc:
+                st.warning(str(exc))
+
+
 def render(st):
     st.subheader("Centerline branch editor")
     st.caption("Choose one foreground label. Set a source and named targets on the same connected region. "
@@ -64,6 +95,7 @@ def render(st):
     except (ValueError,RuntimeError) as exc:
         st.warning(f"Surface unavailable. Use LPS seeds. {exc}")
         mesh = None
+    automatic_seeds(st,editor)
     manual = mesh is None or st.checkbox("Enter seeds in LPS millimetres",key="branch_manual")
     if manual:
         raw = st.text_input("Seed LPS x y z (mm)",key="branch_xyz")

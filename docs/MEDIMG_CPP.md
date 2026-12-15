@@ -16,6 +16,8 @@ python -m scripts.benchmark_native
 
 In PowerShell set `$env:EONMEDIMAGE_BACKEND = "cpp"` before starting Python or the GUI. Set it to `python` and restart to return to the reference path. The default is `python`. Explicit `cpp` fails if the module is missing. Optional `auto` falls back only for an absent extension. Incompatible API versions, runtime errors and missing dependencies of an installed module surface to the caller. Rebuild the extension after native changes. There is no binary release in this change.
 
+See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 2 (native package 0.2.0). Upgrade with `python -m pip install --upgrade ./native`. The standalone C ABI is still version 1.
+
 ### C and C++ consumers
 
 ```sh
@@ -50,10 +52,10 @@ Each row defines the scope for this increment. Integration means a kernel is cal
 | 10 | Median-split bounding volume hierarchy | Persistent mesh cache |
 | 11 | Batched stroke candidate queries | Single-click picking and final barycentric hit remain in Python |
 | 12 | BVH pair search and triangle separating axes | Shared-edge handling and report assembly remain in Python |
-| 13 | Native centerline arc length | Skeleton and shortest path migration pending |
-| 14 | Physical intensity cross-section sampling | Label sections still use Python |
-| 15 | Cyclic ring correspondence | Contour tracing remains in scikit-image |
-| 16 | Correspondence and connectivity used by propagated tracks | Anchor interpolation remains in Python |
+| 13 | Physical clearance, six-neighbour multi-target routes, skeleton graph and arc length | Lee thinning, endpoint filtering and tree reports remain in Python |
+| 14 | Intensity reslices and nearest anatomical label profile samples | Frame transforms and measurement reports remain in Python |
+| 15 | Binary lumen and tear boundary tracing plus cyclic ring correspondence | General scalar isocontours and polygon simplification remain in scikit-image |
+| 16 | Physical arc interpolation of anchor displacements and propagated track connectivity | Validation and edit history remain in Python |
 | 17 | Open section surface connectivity | Volumetric marching cubes remains in scikit-image |
 | 18 | Local Laplacian smoothing step | Area correction and rollback remain in Python |
 | 19 | Branch reconstruction retains existing VTK path | Native branch orchestration pending |

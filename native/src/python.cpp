@@ -246,13 +246,16 @@ static py::tuple scan(py::array data, Array a, Array d, Array offsets, Vec origi
     return py::make_tuple(out,valid);
 }
 
+void bind_vascular(py::module_&);
+
 PYBIND11_MODULE(_eonmed_native,m) {
     m.def("scan",&scan);
     m.def("sat",&sat);
     m.def("shift",&shift);
     m.def("stitch",&stitch);
     m.def("laplacian",&laplacian);
-    m.attr("api_version")=1;
+    m.attr("api_version")=2;
+    bind_vascular(m);
     m.def("linear",&linear);
     m.def("stroke",&stroke);
     m.def("pairs",&pairs);
