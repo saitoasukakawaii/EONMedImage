@@ -127,3 +127,7 @@ Export native intensity, mask and label volumes to NIfTI, NRRD, MHA, VTI and NPZ
 ## MEDIMG-IMAGING-08B: manual DICOM SEG
 
 Export reviewed native CT/MR labels with per-frame source references and replay verification using [local DICOM SEG exchange](docs/MEDIMG_IMAGING_08B_SEG.md). The SEG may contain identifying information. Keep it in controlled storage.
+
+## MEDIMG-IMAGING-08C: viewer interoperability
+
+[Run the synthetic viewer checks](docs/MEDIMG_IMAGING_08C_VIEWERS.md) to exercise 3D Slicer DICOM SEG, NRRD and NIfTI import and ParaView VTI loading with independently specified voxel and physical-coordinate expectations.
