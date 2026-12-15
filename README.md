@@ -151,3 +151,7 @@ In **Local segmentation editor**, isolate a foreground label, click its visible 
 ## MEDIMG-IMAGING-10D: centerline branch editor
 
 Pick one source and multiple named targets on an isolated label, preview the paths and download their shared segments in LPS millimetres. See the [synthetic bifurcation tutorial](docs/MEDIMG_IMAGING_10D_BRANCHES.md).
+
+## MEDIMG-IMAGING-10E: continuous 3D brush and eraser
+
+In Local segmentation editor enable surface picking and **Draw continuous stroke**. Drag, inspect the unique voxel count, then apply or redraw. [Continuous stroke tutorial and limits](docs/MEDIMG_IMAGING_10E_STROKES.md).

@@ -15,7 +15,7 @@ eonmedimage gui
 1. Select **Local segmentation editor**. Enter `pick-demo/labels.npz` for both paths to use the synthetic labels as a demonstration intensity image. For other data choose a separate aligned intensity image. Leave the default allowed IDs for this example. Review the inputs and load the session.
 2. Enable **Pick brush center on a 3D surface**. Choose label 1. Only that label is shown. Drag to rotate, scroll to zoom, and click inside its silhouette. The initial view looks from anterior toward posterior, with left and superior positive on the screen. The direction readout follows rotations.
 3. Inspect the surface hit, snapped center, voxel index and distance in millimetres. Check the three linked slices. The manual highlight control is independent of which label is being edited.
-4. Set the destination to 3 and the radius to 1 mm. Click **Apply guarded 3D brush**. The source ID is locked to the selected label. All matching voxel centers inside the sphere can change, including deeper voxels. Other IDs are protected. This is a single spherical stroke, not continuous painting or a surface-only operation.
+4. Set the destination to 3 and the radius to 1 mm. Click **Apply guarded 3D brush**. The source ID is locked to the selected label. All matching voxel centers inside the sphere can change, including deeper voxels. Other IDs are protected. For drag editing, see the [continuous stroke tutorial](MEDIMG_IMAGING_10E_STROKES.md).
 5. Undo or redo the stroke. Pick again after a change. Use **Save and verify proposal** with a new NPZ path. The original file stays unchanged. A proposal still needs separate anatomical review.
 
 ## How selection works

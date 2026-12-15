@@ -10,12 +10,13 @@ canvas{width:100%;height:390px;display:block;touch-action:none;cursor:crosshair}
 #wrap{position:relative}#axes{position:absolute;bottom:10px;left:14px;color:#aecad8;font-size:12px;pointer-events:none}#status{color:#ffdbac}
 </style>
 <header><span id="status">Drag to rotate · scroll to zoom · click to pick</span><button id="reset">Reset view</button></header>
-<div id="wrap"><canvas aria-label="Isolated segmentation surface"></canvas><span id="axes"></span><div id="mark" hidden></div></div>
+<div id="wrap"><canvas aria-label="Isolated segmentation surface"></canvas><svg style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"><polyline id="trace" fill="none" stroke="#ffb25e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="axes"></span><div id="mark" hidden></div></div>
 <script>
 "use strict";
 const canvas=document.querySelector("canvas"), mark=document.querySelector("#mark");
 const send=(type,fields)=>parent.postMessage({isStreamlitMessage:true,type:"streamlit:"+type,...fields},"*");
 const gl=canvas.getContext("webgl2",{antialias:true,alpha:false});
+let trail=[],drawing=false;
 let yaw=0,pitch=0,zoom=1,start=null,revision="",count=0,marker=null,program,vertexBuffer,indexBuffer;
 function shader(type,src){
   const obj=gl.createShader(type); gl.shaderSource(obj,src); gl.compileShader(obj);
@@ -63,6 +64,7 @@ function draw(){
   gl.uniform2f(gl.getUniformLocation(program,"scale"),k/w,k/h);
   gl.clearColor(.063,.133,.2,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0);
+  document.querySelector("#trace").setAttribute("points",trail.map(([x,y])=>[(w+x*k)/2,(h-y*k)/2].join(",")).join(" "));
   mark.hidden=!marker;
   if(marker){mark.style.left=(w+marker.x*k)/2+"px";mark.style.top=(h-marker.y*k)/2+"px";}
 }
@@ -74,7 +76,8 @@ window.addEventListener("message",e=>{
     if(!gl)throw Error("WebGL 2 is unavailable");
     if(!program)init();
     if(revision!==args.revision){
-      marker=null;revision=args.revision;
+      marker=null;trail=[];start=null;revision=args.revision;drawing=!!args.drawing;
+      document.querySelector("#status").textContent=drawing?"Drag to draw · Shift-drag to rotate · release to preview":"Drag to rotate · scroll to zoom · click to pick";
       gl.bufferData(gl.ARRAY_BUFFER,bytes(args.vertices),gl.STATIC_DRAW);
       const indices=bytes(args.faces);count=indices.length/4;
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
@@ -84,30 +87,47 @@ window.addEventListener("message",e=>{
   send("setFrameHeight",{height:document.body.scrollHeight+2});
 });
 function clearPick(){
-  if(marker)send("setComponentValue",{value:null,dataType:"json"});
-  marker=null;
+  if(marker||trail.length)send("setComponentValue",{value:null,dataType:"json"});
+  marker=null;trail=[];
+}
+function sample(e){
+  const r=canvas.getBoundingClientRect(), k=zoom*Math.min(r.width,r.height);
+  const x=(2*(e.clientX-r.left)-r.width)/k,y=(r.height-2*(e.clientY-r.top))/k;
+  const last=trail[trail.length-1];
+  if(last&&last[0]===x&&last[1]===y)return;
+  if(trail.length<=256)trail.push([x,y]);
+  marker={x,y};draw();
 }
 canvas.onpointerdown=e=>{
-  if(!gl||e.button!==0||!count)return;
-  canvas.setPointerCapture(e.pointerId);start={x:e.clientX,y:e.clientY,yaw,pitch,drag:false};
+  if(!gl||start||e.button!==0||!count)return;
+  canvas.setPointerCapture(e.pointerId);start={x:e.clientX,y:e.clientY,yaw,pitch,drag:false,id:e.pointerId,paint:drawing&&!e.shiftKey};
+  if(start.paint){trail=[];sample(e);}
 };
 canvas.onpointermove=e=>{
-  if(!start)return;
+  if(!start||e.pointerId!==start.id)return;
+  if(start.paint){sample(e);return;}
   const dx=e.clientX-start.x,dy=e.clientY-start.y;
   if(Math.hypot(dx,dy)>4)start.drag=true;
   if(!start.drag)return;
   yaw=(start.yaw-dx*.01)%(2*Math.PI);
   pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,start.pitch+dy*.01));clearPick();draw();
 };
-canvas.onpointercancel=()=>{start=null;};
+canvas.onpointercancel=()=>{start=null;clearPick();draw();};
 canvas.onpointerup=e=>{
+  if(!start||e.pointerId!==start.id)return;
   const old=start;start=null;
+  if(old.paint){
+    sample(e);
+    send("setComponentValue",{value:{revision,yaw,pitch,trail},dataType:"json"});
+    return;
+  }
+  if(drawing)return;
   if(!old||old.drag||Math.hypot(e.clientX-old.x,e.clientY-old.y)>4)return;
   const r=canvas.getBoundingClientRect(), k=zoom*Math.min(r.width,r.height);
   marker={x:(2*(e.clientX-r.left)-r.width)/k,y:(r.height-2*(e.clientY-r.top))/k};
   draw();send("setComponentValue",{value:{revision,yaw,pitch,...marker},dataType:"json"});
 };
-canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.6,Math.min(6,zoom*Math.exp(-e.deltaY*.001)));draw();};
+canvas.onwheel=e=>{e.preventDefault();if(start)return;zoom=Math.max(.6,Math.min(6,zoom*Math.exp(-e.deltaY*.001)));draw();};
 document.querySelector("#reset").onclick=()=>{yaw=pitch=0;zoom=1;clearPick();draw();};
 new ResizeObserver(draw).observe(canvas);
 send("componentReady",{apiVersion:1});
