@@ -8,6 +8,7 @@ footer{padding:10px 14px}
 button{background:#275575;border:none;border-radius:5px;padding:7px 10px;color:white;margin-right:8px;cursor:pointer}
 </style>
 <canvas width="920" height="920" aria-label="Lumen section control points"></canvas>
+<div id="status" role="status" style="padding:6px 14px"></div>
 <footer><button>Revert handles</button>Drag white points · gold = source</footer>
 <script>
 const canvas=document.querySelector("canvas"),ctx=canvas.getContext("2d"),size=canvas.width;
@@ -19,9 +20,38 @@ function stroke(ring,color){
   ring.forEach(([x,y],i)=>ctx[i?"lineTo":"moveTo"](pos(x),pos(y)));
   ctx.closePath();ctx.lineWidth=4;ctx.strokeStyle=color;ctx.stroke();
 }
+function contact(a,b){
+  const orient=([x,y],[u,v],[p,q])=>(u-x)*(q-y)-(v-y)*(p-x);
+  function inside([x,y],ring){
+    let hit=false;
+    ring.forEach(([u,v],i)=>{
+      const [p,q]=ring[(i+1)%ring.length];
+      if((v>y)!==(q>y)&&x<u+(p-u)*(y-v)/(q-v))hit=!hit;
+    });
+    return hit;
+  }
+  if(inside(a[0],b)||inside(b[0],a))return true;
+  return a.some((p,i)=>{
+    const q=a[(i+1)%a.length];
+    return b.some((r,j)=>{
+      const s=b[(j+1)%b.length];
+      for(const k of [0,1]){
+        if(Math.max(p[k],q[k])<Math.min(r[k],s[k])||
+           Math.max(r[k],s[k])<Math.min(p[k],q[k]))return false;
+      }
+      return orient(p,q,r)*orient(p,q,s)<=0 && orient(r,s,p)*orient(r,s,q)<=0;
+    });
+  });
+}
 function paint(){
   ctx.imageSmoothingEnabled=false;ctx.drawImage(base,0,0,size,size);
-  stroke(args.source,"#ffc462");stroke(points,"#56e3f4");
+  const hit=args.opposite&&contact(points,args.opposite);
+  const status=document.getElementById("status");
+  status.textContent=hit?"Contact on this section · check before applying":
+    args.opposite?"Section preview · violet = other lumen":"Single lumen preview";
+  status.style.color=hit?"#ff8096":"#d8c7ff";
+  if(args.opposite)stroke(args.opposite,"#c5a5ff");
+  stroke(args.source,"#ffc462");stroke(points,hit?"#ff476e":"#56e3f4");
   points.forEach(([x,y],i)=>{
     ctx.beginPath();ctx.arc(pos(x),pos(y),i===active?11:7,0,Math.PI*2);
     ctx.fillStyle=i===active?"#fe637e":"white";ctx.fill();

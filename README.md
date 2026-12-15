@@ -175,3 +175,7 @@ In **Vessel section explorer**, trace a contiguous segment of one lumen, edit cr
 ## MEDIMG-IMAGING-10J: open lumen surface checks and exchange
 
 Check an edited section track for folds, self-contact and contact with the original opposite lumen. [Inspect failures or export checked STL and VTP files](docs/MEDIMG_IMAGING_10J_QUALITY.md).
+
+## MEDIMG-IMAGING-10K: paired lumen editing
+
+Edit both lumina on the same path, inspect contact while dragging, and check both applied surfaces after propagation. [Paired editing, area-preserving smoothing and correction rollback](docs/MEDIMG_IMAGING_10K_PAIRED.md).

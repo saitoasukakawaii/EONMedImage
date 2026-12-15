@@ -9,7 +9,7 @@ eonmedimage gui
 ```
 
 1. Choose **Vessel section explorer**. Load the absolute path to the generated `section-track-demo/spec.json` after reviewing the paths and masks. Use the original reviewed centerline. Applying a path change clears the current track.
-2. Enable **Edit and propagate lumen contours**. Choose one lumen, keep stations 0 through 10 and click **Trace sections**. Each new trace replaces the previous track. The dedicated **Correction station** slider is independent of the original profile viewer.
+2. Enable **Edit and propagate lumen contours**. Choose one lumen, keep stations 0 through 10 and click **Trace sections**. Each new trace replaces the previous pair. Switch the lumen selector without retracing to retain edits. The dedicated **Correction station** slider is independent of the original profile viewer.
 3. To restrict changes to the middle of this segment, use **Pin original contour here** at both stations 0 and 10. Select station 5. Drag a white handle, then choose **Apply and propagate**. Gold shows the original polygon, cyan shows the editable outline. The right preview shows the applied surface, current ring in red and other anchors in gold.
 4. Check the intervening sections. **Revert handles** discards pending drag edits. Switching correction stations also discards pending handles. **Undo propagation** rolls back an applied edit or pin, up to 16 steps. If a proposed ring fails validation, the existing applied track stays unchanged.
 5. Review all rings and the open surface, acknowledge review and download the track JSON. Store the export securely. The original mask, area profile and separate mask-surface download remain unchanged.

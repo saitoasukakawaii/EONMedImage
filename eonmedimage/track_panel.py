@@ -10,12 +10,16 @@ from .vascular.contours import signed_area
 from .vascular.section_track import SectionTrack
 
 
-def preview(track, j):
+def preview(track, j, opposite=None):
     import plotly.graph_objects as go
     p, f = track.mesh.points, track.mesh.faces
     fig = go.Figure()
     fig.add_mesh3d(x=p[:,0],y=p[:,1],z=p[:,2],i=f[:,0],j=f[:,1],k=f[:,2],
                    color="#28b6b1",opacity=.55,hoverinfo="skip")
+    if opposite is not None:
+        p,f = opposite.mesh.points,opposite.mesh.faces
+        fig.add_mesh3d(x=p[:,0],y=p[:,1],z=p[:,2],i=f[:,0],j=f[:,1],k=f[:,2],
+                       color="#a78bfa",opacity=.42,hoverinfo="skip")
     for i in sorted(set(track.anchors) | {j}):
         ring = track.frames[i].world(track.rings[i])
         x,y,z = np.vstack([ring,ring[0]]).T
@@ -37,18 +41,30 @@ def render(st, view, key, image):
     name = a.selectbox("Lumen to trace", ["true_lumen","false_lumen"], key="track_name")
     first,last = b.slider("Inclusive station range",0,end,(0,min(10,end)),key="track_range")
     state = st.session_state.get(key)
+    other = "false_lumen" if name=="true_lumen" else "true_lumen"
+    st.caption("Switch lumina without retracing. Trace sections replaces both tracks and undo histories.")
     if st.button("Trace sections",key="track_create"):
         try:
             track = SectionTrack(view,name,first,last)
         except ValueError as exc:
             st.error(str(exc))
             return
-        state = dict(track=track,revision=uuid4().hex,station=None)
+        try:
+            opposite = SectionTrack(view,other,first,last)
+        except ValueError as exc:
+            opposite = None
+            st.warning(f"Only the active lumen can be traced. {exc}")
+        state = dict(track=track,opposite=opposite,revision=uuid4().hex,station=None)
         st.session_state[key] = state
         st.session_state.pop("track_index",None)
     if not state:
         return
     track = state["track"]
+    opposite = state["opposite"]
+    if name!=track.name and opposite is not None:
+        track,opposite = opposite,track
+        state.update(track=track,opposite=opposite,revision=uuid4().hex)
+        state.pop("screen",None)
     if (name,first,last)!=(track.name,track.first,track.last):
         st.info("Trace the selected range to replace the existing track.")
         return
@@ -59,12 +75,35 @@ def render(st, view, key, image):
     j = index-first
     st.caption("Apply handles before switching stations. Corrections blend by path distance between "
                "anchors and extend unchanged beyond them. Pin an unchanged station to limit propagation.")
+    if opposite is None:
+        st.warning("Single lumen only. Paired checks, smoothing, repair and mesh ZIP are unavailable.")
+    else:
+        from .vascular.track_quality import audit
+        if "screen" not in state:
+            try:
+                state["screen"] = audit(track,opposite)
+            except ValueError as exc:
+                state["screen"] = str(exc)
+        screen = state["screen"]
+        if isinstance(screen,str):
+            st.error(f"Screen incomplete. {screen}")
+        elif screen["passed"]:
+            st.caption("Applied pair · no contact detected. Violet shows the other lumen.")
+        else:
+            starts = sorted({first+face//screen["faces_per_interval"]
+                             for check in screen["checks"].values()
+                             for pair in check["first_face_pairs"] for face in pair})
+            st.error(f'Applied pair has contact. Interval starts {starts}, '
+                     f'overlapping stations {screen["overlap_stations"]}. Mesh ZIP blocked.')
+    if "notice" in state:
+        st.info(state.pop("notice"))
     left,right = st.columns(2)
     with left:
         rgb = image(view.planes[index])
         component = declare_component("eon_section_track",path=str(Path(__file__).with_name("track_static")))
         event = component(rgb=b64encode(rgb.tobytes()).decode(),side=len(rgb),span=len(rgb)*view.step,
                           revision=rev,ring=track.rings[j].tolist(),source=track.base[j].tolist(),
+                          opposite=None if opposite is None else opposite.rings[j].tolist(),
                           key="track_canvas",default=None)
         uv = track.rings[j]
         if isinstance(event,dict) and event.get("revision")==rev:
@@ -73,19 +112,33 @@ def render(st, view, key, image):
         apply = a.button("Apply and propagate",key="track_apply_"+rev)
         undo = b.button("Undo propagation",disabled=not track.history,key="track_undo")
         pin = st.button("Pin original contour here",key="track_pin_"+rev)
-        if apply or undo or pin:
+        pending = isinstance(uv,list) and uv!=track.rings[j].tolist()
+        smooth = repair = False
+        if opposite is not None:
+            strength = st.slider("Local smoothing strength",.1,1.,.4,.1,key="track_strength")
+            smooth = st.button("Smooth this station",disabled=pending,key="smooth_"+rev)
+            repair = st.button("Reduce all active edits to clear contacts",key="repair_"+rev,
+                               disabled=pending or isinstance(screen,str) or screen["passed"])
+        if apply or undo or pin or smooth or repair:
             try:
-                if apply or pin:
+                from .vascular.track_repair import smooth_station, repair_track
+                if smooth:
+                    smooth_station(track,opposite,index,strength)
+                elif repair:
+                    kept = repair_track(track,opposite)
+                    state["notice"] = f"Retained {kept:.0%} of active corrections. Undo to restore."
+                elif apply or pin:
                     track.edit(index,track.base[j] if pin else uv)
                 else:
                     track.undo()
             except (ValueError,TypeError) as exc:
                 st.warning(f"Track unchanged. {exc}")
             else:
+                state.pop("screen",None)
                 state["revision"] = uuid4().hex
                 st.rerun()
     with right:
-        st.plotly_chart(preview(track,j),key="track_mesh")
+        st.plotly_chart(preview(track,j,opposite),key="track_mesh")
     st.write(f"Applied area {signed_area(track.rings[j]):.2f} mm² · "
              f"source polygon {signed_area(track.base[j]):.2f} mm² · "
              f"anchors {sorted(i+first for i in track.anchors)}")
@@ -94,25 +147,22 @@ def render(st, view, key, image):
     if isinstance(event,dict) and event.get("revision")==rev and uv!=track.rings[j].tolist():
         st.info("Apply or revert the pending handles before download.")
         return
-    if st.checkbox("I reviewed all applied rings and the open surface.",key="track_review_"+rev):
+    if st.checkbox("I reviewed all applied rings and displayed surfaces.",key="track_review_"+rev):
         st.download_button("Download reviewed track JSON",json.dumps(track.export(),allow_nan=False),
                            "section-track.json","application/json",key="track_download_"+rev)
-        checked_export(st,view,track,rev)
+        if opposite is not None:
+            checked_export(st,track,opposite,rev)
 
 
-def checked_export(st, view, track, rev):
+def checked_export(st, track, opposite, rev):
     from .io.track_exchange import prepare
-    other = "false_lumen" if track.name=="true_lumen" else "true_lumen"
     st.markdown("#### Open surface checks")
-    st.caption(f"Check both surfaces against self-intersection and each other. The comparison uses "
-               f"the original {other.replace('_',' ')} over the same stations. Contact blocks mesh "
-               "export. The inspection JSON above is separate.")
+    st.caption("Check both applied surfaces and export both lumina. Contact blocks the mesh ZIP.")
     formats = st.multiselect("Track mesh formats",["stl","vtp"],default=["stl"],key="track_formats")
     if not st.button("Check and prepare track ZIP",disabled=not formats,key="check_"+rev):
         return
     try:
-        opposite = SectionTrack(view,other,track.first,track.last)
-        data,report = prepare(track,opposite,formats)
+        data,report = prepare(track,opposite,formats,paired=True)
     except (ValueError,RuntimeError,ImportError,OSError) as exc:
         st.error(f"Track ZIP unavailable. {exc}")
         return
