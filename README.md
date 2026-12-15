@@ -135,3 +135,7 @@ Export reviewed native CT/MR labels with per-frame source references and replay 
 ## MEDIMG-IMAGING-09: linked 3D segmentation preview
 
 Install `.[gui,medical]` and enable **Show 3D segmentation** in Linked MPR viewer with a label overlay or in Local segmentation editor. Inspect multiple surfaces, cut through a shared plane, and export a PNG or unreviewed measurement JSON. See [3D preview tutorial and limits](docs/MEDIMG_IMAGING_09_PREVIEW.md).
+
+## MEDIMG-IMAGING-10A: vessel section explorer
+
+In the local workbench choose **Vessel section explorer** to inspect named 3D surfaces, centerline-normal mask sections and linked area and equivalent diameter profiles. [Try the synthetic curved vessel and reversible path adjustments](docs/MEDIMG_IMAGING_10A_EXPLORER.md).
