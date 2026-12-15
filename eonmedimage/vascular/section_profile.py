@@ -56,6 +56,10 @@ def section_profile(masks, path, *, half_width_mm, sample_step_mm):
     A plane that exceeds the source voxel support or touches the sampled ROI
     border is invalid, with null measurements rather than truncated areas.
     """
+    return _profile(masks, path, half_width_mm, sample_step_mm)
+
+
+def _profile(masks, path, half_width_mm, sample_step_mm, planes=None):
     width = _positive(half_width_mm, 'half_width_mm')
     step = _positive(sample_step_mm, 'sample_step_mm')
     ratio = width/step
@@ -89,6 +93,11 @@ def section_profile(masks, path, *, half_width_mm, sample_step_mm):
             row['status'] = 'outside_image_support'
             continue
         plane = labels[tuple(np.moveaxis(ijk, -1, 0))]
+        if planes is not None:
+            # Display rows follow v and columns follow u. Preserve the exact
+            # quadrature samples, including rejected edge-contact sections.
+            planes[i] = plane.T.copy()
+            planes[i].setflags(write=False)
         if np.any(plane[[0,-1],:]) or np.any(plane[:,[0,-1]]):
             row['status'] = 'roi_edge_contact'
             continue
@@ -137,8 +146,8 @@ def _json(path):
     return json.loads(Path(path).read_text(encoding='utf-8'), object_pairs_hook=unique)
 
 
-def measure_spec(spec_path, output_path):
-    """Read a local review specification and write a new JSON report only."""
+def load_spec(spec_path, *, max_voxels=None):
+    """Read one explicitly reviewed path and its named masks."""
     spec_path = Path(spec_path).resolve()
     spec = _json(spec_path)
     expected = {'masks','paths','path_index','half_width_mm','sample_step_mm','reviewed'}
@@ -154,9 +163,21 @@ def measure_spec(spec_path, output_path):
     points = paths['paths'][idx]['points']
     if len(points) > MAX_STATIONS:
         raise ValueError('path exceeds station budget')
-    masks = {name: read_volume(base/p, 'mask') for name,p in spec['masks'].items()}
-    report = section_profile(masks, VesselPath(points), half_width_mm=spec['half_width_mm'],
-                             sample_step_mm=spec['sample_step_mm'])
+    if not isinstance(spec['masks'], dict) or not set(REQUIRED) <= set(spec['masks']) <= set(REQUIRED + OPTIONAL):
+        raise ValueError('invalid anatomical mask inventory')
+    masks = {}
+    for name, filename in spec['masks'].items():
+        mask = read_volume(base/filename, 'mask')
+        if max_voxels is not None and mask.data.size > max_voxels:
+            raise ValueError('mask exceeds interactive voxel budget')
+        masks[name] = mask
+    return masks, VesselPath(points), idx, spec['half_width_mm'], spec['sample_step_mm']
+
+
+def measure_spec(spec_path, output_path):
+    """Read a local review specification and write a new JSON report only."""
+    masks, path, idx, width, step = load_spec(spec_path)
+    report = section_profile(masks, path, half_width_mm=width, sample_step_mm=step)
     report['path_index'] = idx
     text = json.dumps(report, indent=2, allow_nan=False)+'\n'
     with Path(output_path).open('x', encoding='utf-8') as f:

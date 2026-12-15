@@ -29,7 +29,11 @@ def test_streamlit_workbench_runtime():
     import eonmedimage.workbench as workbench
     a=AppTest.from_file(str(Path(workbench.__file__).with_name('workbench_app.py'))).run()
     assert not a.exception and len(a.selectbox)==1
-    assert set(a.selectbox[0].options)==set(ACTIONS)|{'AI orthogonal slice editor', 'CPR preview', 'Linked MPR viewer', 'Local segmentation editor'}
+    assert set(a.selectbox[0].options)==set(ACTIONS)|{'AI orthogonal slice editor', 'CPR preview', 'Linked MPR viewer', 'Local segmentation editor', 'Vessel section explorer'}
+    a.selectbox[0].set_value('Vessel section explorer').run()
+    assert not a.exception and len(a.text_input)==1 and not a.button
+    a.checkbox(key='vx_review').check().run()
+    assert not a.exception and a.button(key='vx_load').label=='Load section profile'
     a.selectbox[0].set_value('Prepare 3D FSI').run()
     assert len(a.text_input)==3 and not a.exception
     a.button[0].click().run()
