@@ -155,3 +155,7 @@ Pick one source and multiple named targets on an isolated label, preview the pat
 ## MEDIMG-IMAGING-10E: continuous 3D brush and eraser
 
 In Local segmentation editor enable surface picking and **Draw continuous stroke**. Drag, inspect the unique voxel count, then apply or redraw. [Continuous stroke tutorial and limits](docs/MEDIMG_IMAGING_10E_STROKES.md).
+
+## MEDIMG-IMAGING-10F: tear contour editor
+
+Draw and confirm a planar outline on a named tear mask, inspect it in 3D and reproduce the measurements from the downloaded specification. See the [two-opening example](docs/MEDIMG_IMAGING_10F_TEAR_EDITOR.md).

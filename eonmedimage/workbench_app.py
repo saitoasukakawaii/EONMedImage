@@ -6,7 +6,11 @@ st.set_page_config(page_title='EONMedImage research workbench',layout='wide')
 st.title('EONMedImage | Research workbench')
 st.caption('Local paths only. No automatic upload. Review anatomy, calibration, mesh and physical inputs before execution.')
 st.warning('Research software, not a clinical diagnostic or treatment-planning device. Keep medical files in controlled storage.')
-action=st.selectbox('Workflow',[*ACTIONS,'AI orthogonal slice editor','CPR preview','Linked MPR viewer','Local segmentation editor','Vessel section explorer','Centerline branch editor'])
+action=st.selectbox('Workflow',[*ACTIONS,'AI orthogonal slice editor','CPR preview','Linked MPR viewer','Local segmentation editor','Vessel section explorer','Centerline branch editor','Tear contour editor'])
+if action=='Tear contour editor':
+    from eonmedimage.tear_panel import render
+    render(st)
+    st.stop()
 if action=='Centerline branch editor':
     from eonmedimage.path_panel import render
     render(st)
