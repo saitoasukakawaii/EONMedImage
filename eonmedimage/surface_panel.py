@@ -97,3 +97,5 @@ def render(st, volume, mpr, prefix):
                   shape_xyz=list(volume.shape), center_lps_mm=mpr["center_lps_mm"].tolist())
     st.download_button("Download full-label measurements", json.dumps(report, allow_nan=False, indent=2),
                        "surface-preview.json", "application/json", key=prefix+"_download")
+    from .surface_download import render as download
+    download(st, volume, list(styles), prefix)

@@ -147,3 +147,5 @@ def render(st):
                "The 3D visibility controls do not change measurements.")
     st.download_button("Download inspection JSON", json.dumps(view.export(), allow_nan=False),
                        "section-inspection.json","application/json",key="vx_download")
+    from .surface_download import render as download
+    download(st, view.masks, visible, "vx_mesh", section=True)

@@ -25,6 +25,13 @@ def main(argv=None):
     a=sub.add_parser('inspect'); a.add_argument('input')
     a=sub.add_parser('resample'); a.add_argument('input'); a.add_argument('output'); a.add_argument('--spacing',nargs=3,type=float,required=True); a.add_argument('--kind',choices=['intensity','mask','label'],default='intensity'); a.add_argument('--sigma-mm',type=float)
     a=sub.add_parser('segment'); a.add_argument('input'); a.add_argument('output'); a.add_argument('--low',type=float,required=True); a.add_argument('--high',type=float,required=True); a.add_argument('--seed',nargs=3,type=float,action='append')
+    for name in ('surface-export','surface-verify'):
+        a=sub.add_parser(name)
+        a.add_argument('source')
+        a.add_argument('archive')
+        a.add_argument('--labels', nargs='+', type=int, required=True)
+        a.add_argument('--formats', nargs='+', choices=['obj','stl','vtp'], required=True)
+        a.add_argument('--section-spec', action='store_true')
     a=sub.add_parser('surface'); a.add_argument('mask'); a.add_argument('output')
     a=sub.add_parser('paths'); a.add_argument('mask'); a.add_argument('output'); a.add_argument('--source',nargs=3,type=float,required=True); a.add_argument('--target',nargs=3,type=float,action='append',required=True)
     a=sub.add_parser('bundle'); a.add_argument('mask'); a.add_argument('spec'); a.add_argument('output')
@@ -111,6 +118,21 @@ def main(argv=None):
         if c=='segment':
             v=read_volume(args.input); mask=region_grow(v,args.seed,args.low,args.high) if args.seed else threshold(v,args.low,args.high)
             write_volume(mask,args.output); return 0
+        if c in ('surface-export','surface-verify'):
+            from .io.surface_exchange import publish, verify, section_source
+            anatomy = None
+            if args.section_spec:
+                from .vascular.section_profile import load_spec
+                masks = load_spec(args.source,max_voxels=8_000_000)[0]
+                volume,anatomy = section_source(masks)
+            else:
+                volume = read_volume(args.source,'label')
+            action = publish if c=='surface-export' else verify
+            report = action(volume,args.labels,args.formats,args.archive,anatomy=anatomy)
+            print(json.dumps(dict(result='verified' if c=='surface-verify' else 'exported',
+                                  layers=len(report['layers']),status=report['status'],
+                                  border_labels=[r['label'] for r in report['layers'] if r['touches_border']])))
+            return 0
         if c=='surface':
             s=mask_to_surface(read_volume(args.mask,'mask'))
             if args.output.lower().endswith('.obj'): write_obj(s,args.output)
