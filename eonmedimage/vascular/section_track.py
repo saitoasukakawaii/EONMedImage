@@ -2,7 +2,8 @@
 import numpy as np
 from ..backend import native
 from skimage.draw import polygon
-from skimage.measure import find_contours, approximate_polygon
+from skimage.measure import approximate_polygon
+from .contours import single_boundary
 
 from ..reconstruction import Surface
 from .contours import _validate_polygon, frames, resample_contour, signed_area
@@ -12,10 +13,8 @@ COUNT = 32
 
 
 def _ring(region, step, previous):
-    curves = find_contours(region.astype(float), .5)
-    if len(curves) != 1 or not np.array_equal(curves[0][0], curves[0][-1]):
-        raise ValueError("Need one closed lumen boundary without holes.")
-    curve = approximate_polygon(curves[0], .35)[:-1, ::-1]
+    boundary = single_boundary(region, "Need one closed lumen boundary without holes.")
+    curve = approximate_polygon(boundary, .35)[:-1, ::-1]
     if not 3 <= len(curve) <= 1024:
         raise ValueError("Boundary outside complexity limits.")
     ring = resample_contour((curve - len(region)//2)*step, COUNT)
@@ -61,8 +60,11 @@ class SectionTrack:
     def _build(self, anchors):
         # Interpolate displacement, preserving local mask geometry between anchors.
         keys = sorted(anchors)
-        rings = self.base.copy()
-        if keys:
+        if native is not None and keys:
+            rings = native.propagate(self.base,self.arc,keys,np.stack([anchors[k] for k in keys]))
+        else:
+            rings = self.base.copy()
+        if keys and native is None:
             for j, s in enumerate(self.arc):
                 k = np.searchsorted(self.arc[keys], s)
                 a, b = keys[max(k-1,0)], keys[min(k,len(keys)-1)]

@@ -74,6 +74,7 @@ class PathEditor:
         self.report = None
         self.revision = uuid4().hex
         self._mesh = None
+        self.proposal = None
 
     def mesh(self):
         if self._mesh is None:
@@ -98,6 +99,20 @@ class PathEditor:
         self.source, self.targets = source, targets
         self.report = None
         self.revision = uuid4().hex
+
+    def propose_seeds(self, minimum_mm=0.):
+        from .skeleton import propose
+        self.proposal = None
+        self.proposal = propose(self.mask,minimum_mm)
+        return self.proposal
+
+    def apply_seeds(self, root):
+        if self.proposal is None or type(root) is not int:
+            raise ValueError("Review the endpoint proposal first.")
+        points = [self._index(row["point_lps_mm"]) for row in self.proposal["endpoints"]]
+        if not 0<=root<len(points):
+            raise ValueError("Select a proposed endpoint as source.")
+        self._commit(points[root],{f"Terminal {i+1}":p for i,p in enumerate(points) if i!=root})
 
     def set_source(self, point):
         self._commit(self._index(point),self.targets.copy())

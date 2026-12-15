@@ -37,11 +37,15 @@ def image_paths(mask,source_lps,targets_lps,*,max_voxels=8_000_000):
     """MCP geometric cost 1/r², six-neighbour topology and physical sampling."""
     if mask.kind!='mask' or not mask.data.any(): raise ValueError('nonempty mask required')
     if mask.data.size>max_voxels: raise ValueError('crop the image before path extraction')
-    inside=mask.data.astype(bool)
-    radius=distance_transform_edt(np.pad(inside,1),sampling=mask.spatial.spacing)[1:-1,1:-1,1:-1]
-    cost=np.full(mask.shape,np.inf); cost[inside]=1/radius[inside]**2
+    inside=mask.data.astype(bool,copy=False)
     source=seed_index(mask,source_lps); targets=[seed_index(mask,t) for t in targets_lps]
     if not targets or source in targets or len(set(targets))!=len(targets) or not all(inside[p] for p in [source,*targets]): raise ValueError('distinct lumen source and targets required')
+    if native is not None:
+        radius, lines = native.routes(inside,mask.spatial.spacing,source,targets)
+        return [VesselPath(mask.spatial.world(np.column_stack(np.unravel_index(line,mask.shape))),
+                           radius.ravel()[line]) for line in lines]
+    radius=distance_transform_edt(np.pad(inside,1),sampling=mask.spatial.spacing)[1:-1,1:-1,1:-1]
+    cost=np.full(mask.shape,np.inf); cost[inside]=1/radius[inside]**2
     graph=MCP_Geometric(cost,fully_connected=False,sampling=tuple(mask.spatial.spacing))
     total,_=graph.find_costs([source],ends=targets)
     result=[]

@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import label
 
+from ..backend import native
 from ..core.image import ImageVolume
 from ..io.volume import read_volume
 from .contours import frames
@@ -88,11 +89,16 @@ def _profile(masks, path, half_width_mm, sample_step_mm, planes=None):
         if not np.isfinite(corner_idx).all() or np.any(corner_idx < -.5) or np.any(corner_idx >= np.asarray(labels.shape)-.5):
             row['status'] = 'outside_image_support'
             continue
-        ijk = np.floor(spatial.index(frame.world(uv))+.5).astype(np.intp)
-        if np.any(ijk < 0) or np.any(ijk >= np.asarray(labels.shape)):
+        coords = spatial.index(frame.world(uv))
+        if native is not None:
+            plane = native.label_plane(labels,coords)
+        else:
+            ijk = np.floor(coords+.5).astype(np.intp)
+            plane = (None if np.any(ijk < 0) or np.any(ijk >= np.asarray(labels.shape))
+                     else labels[tuple(np.moveaxis(ijk, -1, 0))])
+        if plane is None:
             row['status'] = 'outside_image_support'
             continue
-        plane = labels[tuple(np.moveaxis(ijk, -1, 0))]
         if planes is not None:
             # Display rows follow v and columns follow u. Preserve the exact
             # quadrature samples, including rejected edge-contact sections.

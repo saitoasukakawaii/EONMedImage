@@ -80,6 +80,19 @@ def _validate_polygon(uv):
     return p if signed_area(p)>0 else p[::-1]
 
 
+def single_boundary(region, error):
+    """Return a closed foreground boundary in row-column order."""
+    if native is not None:
+        try:
+            return native.boundary(region)
+        except ValueError as exc:
+            raise ValueError(error) from exc
+    curves = find_contours(region.astype(float), .5)
+    if len(curves)!=1 or not np.array_equal(curves[0][0],curves[0][-1]):
+        raise ValueError(error)
+    return curves[0]
+
+
 def extract_contour(grid,data,level):
     """Require exactly one closed contour; ambiguous branches need explicit manual selection."""
     grid=np.asarray(grid,float); data=np.asarray(data,float)

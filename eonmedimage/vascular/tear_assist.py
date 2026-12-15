@@ -1,17 +1,16 @@
 """Draft-only assistance on a reviewed tear plane. No volume writes."""
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates, minimum_filter
-from skimage.measure import approximate_polygon, find_contours
+from skimage.measure import approximate_polygon
+from .contours import single_boundary
 
 from .tear_morphometry import MAX_VERTICES
 
 
 def mask_outline(plane):
     """Trace a single closed boundary and retain handles along long straight edges."""
-    curves = find_contours((plane.image == 3).astype(float), .5)
-    if len(curves) != 1 or not np.array_equal(curves[0][0], curves[0][-1]):
-        raise ValueError("Need one closed tear boundary without holes. Draw manually.")
-    ring = approximate_polygon(curves[0], tolerance=1.)[:-1, ::-1]
+    boundary = single_boundary(plane.image == 3, "Need one closed tear boundary without holes. Draw manually.")
+    ring = approximate_polygon(boundary, tolerance=1.)[:-1, ::-1]
     if not 3 <= len(ring) <= MAX_VERTICES:
         raise ValueError("Boundary too complex or small. Draw manually.")
     edges = np.roll(ring, -1, axis=0) - ring

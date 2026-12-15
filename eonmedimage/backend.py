@@ -16,7 +16,7 @@ def _load(mode):
         if mode == "auto":
             return None
         raise ImportError("C++ backend requested. Install the matching native package.") from exc
-    if getattr(module, "api_version", None) != 1:
+    if getattr(module, "api_version", None) != 2:
         raise ImportError("Incompatible EONMedImage native API. Rebuild the matching native package.")
     return module
 
