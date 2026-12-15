@@ -147,3 +147,7 @@ Use **Export full 3D surfaces** in the vessel section explorer, linked MPR or se
 ## MEDIMG-IMAGING-10C: pick a 3D brush center
 
 In **Local segmentation editor**, isolate a foreground label, click its visible surface and check the snapped voxel in the linked slices. Apply the existing guarded brush explicitly. See the [local WebGL picker walkthrough](docs/MEDIMG_IMAGING_10C_PICKER.md).
+
+## MEDIMG-IMAGING-10D: centerline branch editor
+
+Pick one source and multiple named targets on an isolated label, preview the paths and download their shared segments in LPS millimetres. See the [synthetic bifurcation tutorial](docs/MEDIMG_IMAGING_10D_BRANCHES.md).

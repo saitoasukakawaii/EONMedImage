@@ -8,7 +8,6 @@ from .surface_preview import reconstruct
 
 
 def render(st, session):
-    from streamlit.components.v1 import declare_component
     volume = session.volume()
     ids = [str(int(x)) for x in np.unique(volume.data) if x]
     if not ids:
@@ -27,14 +26,20 @@ def render(st, session):
         st.session_state["pick_identity"] = current
         st.session_state["pick_revision"] = uuid4().hex
     revision = st.session_state["pick_revision"]
+    return pick_point(st,volume,mesh,label,revision,key="pick_canvas",purpose="brush")
+
+
+def pick_point(st, volume, mesh, label, revision, *, key, purpose):
+    from streamlit.components.v1 import declare_component
     center, radius = view_geometry(mesh)
     vertices = ((mesh.points-center)/radius).astype("<f4")
     component = declare_component("eon_surface_picker",path=str(Path(__file__).with_name("picker_static")))
     event = component(vertices=b64encode(vertices.tobytes()).decode(),
                       faces=b64encode(mesh.faces.astype("<u4").tobytes()).decode(),
-                      revision=revision, key="pick_canvas", default=None)
+                      revision=revision, key=key, default=None)
     if not isinstance(event,dict) or event.get("revision") != revision:
-        st.caption("Pick a surface point to enable the guarded brush. Check the slice previews before applying.")
+        st.caption("Pick a surface point to enable the guarded brush. Check the slice previews before applying."
+                   if purpose=="brush" else "Click the surface, then assign the selected voxel to a seed.")
         return None
     try:
         result = pick(volume, mesh, label, revision, event)
@@ -43,6 +48,6 @@ def render(st, session):
         return None
     hit = np.round(result["hit_lps_mm"],4).tolist()
     target = np.round(result["center_lps_mm"],4).tolist()
-    st.caption(f"Surface hit {hit} → brush center {target} LPS mm · "
+    st.caption(f"Surface hit {hit} → {purpose} center {target} LPS mm · "
                f"voxel {result['index_xyz']} · offset {result['snap_mm']:.4f} mm")
     return result
