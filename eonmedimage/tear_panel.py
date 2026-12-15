@@ -7,7 +7,7 @@ from zipfile import BadZipFile
 import numpy as np
 
 from .surface_preview import reconstruct
-from .vascular.tear_editor import TearEditor, SIDE
+from .vascular.tear_editor import TearEditor, SIDE, DEFAULT_POSE
 
 
 def scene(editor,name,points):
@@ -36,10 +36,11 @@ def scene(editor,name,points):
     return fig
 
 
-def draw(st,plane,revision,initial):
+def draw(st,plane,revision,initial,display):
     from streamlit.components.v1 import declare_component
     component = declare_component("eon_tear_outline",path=str(Path(__file__).with_name("tear_static")))
-    event = component(data=b64encode(plane.image.tobytes()).decode(),side=SIDE,
+    images = [b64encode(rgb.tobytes()).decode() for rgb in plane.views(**display)]
+    event = component(images=images,side=SIDE,
                       revision=revision,initial=initial,key="tear_canvas",default=None)
     if not isinstance(event,dict) or event.get("revision")!=revision:
         return initial
@@ -53,8 +54,9 @@ def draw(st,plane,revision,initial):
 
 def render(st):
     st.subheader("Tear contour editor")
-    st.caption("Start with reviewed tear and lumen masks. Draw on the centroid plane normal to the contact chord.")
+    st.caption("Start with reviewed tear and lumen masks. Optionally load a co-registered intensity volume on the same grid.")
     path = st.text_input("Local tear morphometry specification",key="te_spec")
+    intensity = st.text_input("Optional local CTA volume",key="te_intensity").strip()
     key = "te_session"
     if not st.checkbox("I reviewed the named masks and local file permissions.",key="te_gate"):
         st.session_state.pop(key,None)
@@ -62,12 +64,13 @@ def render(st):
     if st.button("Load tear masks",key="te_load"):
         st.session_state.pop(key,None)
         try:
-            st.session_state[key] = dict(path=path,editor=TearEditor(path),drafts={},active=None)
+            st.session_state[key] = dict(path=(path,intensity),editor=TearEditor(path,intensity),
+                                         drafts={},poses={},active=None)
         except (ValueError,TypeError,KeyError,OSError,IndexError,AttributeError,RuntimeError,
                 OverflowError,BadZipFile) as exc:
-            st.error(f"Cannot load tear masks ({type(exc).__name__}). Check geometry and contact requirements.")
+            st.error(f"Cannot load tear masks ({type(exc).__name__}). Check mask contacts and matching CTA geometry.")
     state = st.session_state.get(key)
-    if not state or path!=state["path"]:
+    if not state or (path,intensity)!=state["path"]:
         return
     editor = state["editor"]
     name = st.selectbox("Named tear",list(editor.masks),key="te_name")
@@ -90,12 +93,39 @@ def render(st):
             st.caption(f'Path station {loc["arc_length_mm"]:.2f} mm · offset {loc["distance_to_centerline_mm"]:.2f} mm')
     if editor.report["direct_tl_fl_contact_elsewhere"]:
         st.warning("Additional direct contact between the two lumen masks exists.")
+    display = dict(intensity=editor.intensity)
+    if editor.intensity is not None:
+        a,b,c = st.columns(3)
+        display.update(level=a.number_input("Window level",value=200.,key="te_level"),
+                       width=b.number_input("Window width",min_value=.01,value=700.,key="te_width"),
+                       opacity=c.slider("Label opacity",0.,1.,.4,key="te_opacity"))
+    pose = state["poses"].get(name,DEFAULT_POSE)
+    with st.form("te_pose_"+state["revision"]):
+        a,b,c = st.columns(3)
+        requested = (a.number_input("U tilt (°)",-90.,90.,pose[0],step=1.),
+                     b.number_input("V tilt (°)",-90.,90.,pose[1],step=1.),
+                     c.number_input("Normal offset (mm)",value=pose[2],step=.1))
+        apply = st.form_submit_button("Apply plane and clear current draft")
+        reset = st.form_submit_button("Reset plane and clear current draft")
+    if reset:
+        requested = DEFAULT_POSE
+    if (apply or reset) and requested!=pose:
+        try:
+            editor.plane(name,requested)
+        except ValueError as exc:
+            st.warning(f"Keeping previous plane and draft. {exc}")
+        else:
+            state["poses"][name] = requested
+            state["drafts"].pop(name,None)
+            state["revision"] = uuid4().hex
+            st.rerun()
+    st.caption(f"Active plane · U {pose[0]:g}° · V {pose[1]:g}° · offset {pose[2]:g} mm")
     left,right = st.columns(2)
     points = None
     with left:
         try:
-            plane = editor.plane(name)
-            pixels = draw(st,plane,state["revision"],state["drafts"].get(name,[]))
+            plane = editor.plane(name,pose)
+            pixels = draw(st,plane,state["revision"],state["drafts"].get(name,[]),display)
             state["drafts"][name] = pixels
             st.caption(f"Gold = tear · teal = true lumen · orange = false lumen · purple = outside image. "
                        f"Display sampling {plane.step:.4f} mm, independent of source resolution.")
@@ -104,7 +134,7 @@ def render(st):
                 st.write(f'Draft area {draft["area_mm2"]:.3f} mm² · perimeter {draft["projected_perimeter_mm"]:.3f} mm '
                          f'· equivalent diameter {draft["equivalent_circle_diameter_mm"]:.3f} mm')
                 if st.button("Confirm reviewed outline for this tear",key="te_confirm"):
-                    editor.confirm(name,pixels)
+                    editor.confirm(name,pixels,pose)
                     st.success("Confirmed for export. Source files are unchanged.")
         except ValueError as exc:
             st.warning(str(exc))
@@ -121,7 +151,7 @@ def render(st):
             st.warning(f"3D preview unavailable. {exc}")
     st.caption("Downloads contain confirmed outlines only. Contact areas and planar polygon area are "
                "separate geometric quantities. Neither estimates effective flow area.")
-    st.download_button("Download tear inspection",json.dumps(editor.export(),allow_nan=False),
+    st.download_button("Download tear inspection",json.dumps(editor.inspection(),allow_nan=False),
                        "tear-inspection.json","application/json",key="te_export")
     if editor.contours:
         spec = dict(editor.spec,contours=editor.contours)

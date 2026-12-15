@@ -61,3 +61,53 @@ def test_rejection_preserves_reviewed_outline(tmp_path):
 def test_invalid_spec(tmp_path, changes):
     with pytest.raises(ValueError):
         TearEditor(fixture_spec(tmp_path, **changes))
+
+
+def test_linked_intensity_ramp_and_oblique_review(tmp_path):
+    from eonmedimage.core.image import ImageVolume
+    source = fixture_spec(tmp_path, np.diag([-1.,1.,1.]))
+    spatial = phantom(np.diag([-1.,1.,1.]))[0].spatial
+    x,y,z = np.indices((9,10,12))
+    path = tmp_path / "ramp.npz"
+    write_volume(ImageVolume((10*x+5*y+2*z).astype(np.int16), spatial), path)
+    editor = TearEditor(source, path)
+    pose = (25., -15., .05)
+    plane = editor.plane("A", pose)
+    f = plane.frame
+    np.testing.assert_allclose(f.origin, spatial.world([4,4,5.5]) + .05*f.tangent)
+    np.testing.assert_allclose(np.cross(f.u, f.v), f.tangent)
+    images = list(plane.views(editor.intensity, level=127.5, width=255, opacity=0))
+    assert len(images)==3
+    for img,(a,b) in zip(images, [(f.u,f.v), (f.u,f.tangent), (f.v,f.tangent)]):
+        for dx,dy in [(0,0), (5,-6), (-3,4)]:
+            idx = spatial.index(f.origin + plane.step*(dx*a + dy*b))
+            expected = round(idx @ [10,5,2])
+            assert np.all(img[200+dy,200+dx] == expected)
+        assert np.any(np.all(img==[132,56,116],axis=2)) or img is images[0]
+    pixels = [[190,190],[210,190],[210,210],[190,210]]
+    editor.confirm("A",pixels,pose)
+    view = editor.inspection()["session_confirmed_planes"]["A"]
+    assert view["intensity_sha256"] == editor.intensity_hash
+    assert view["tilt_u_deg"] == 25.
+    points = np.array(editor.contours["A"]["points_lps_mm"])
+    np.testing.assert_allclose((points-f.origin) @ f.tangent,0,atol=1e-10)
+    assert editor.row("A")["reviewed_planar_contour"]["area_mm2"] == pytest.approx((20*plane.step)**2)
+    updated = tmp_path / "rotated.json"
+    updated.write_text(json.dumps(dict(editor.spec, contours=editor.contours)))
+    assert measure_spec(updated,tmp_path / "rotated-report.json") == editor.report
+
+
+def test_reject_misaligned_cta_and_empty_plane(tmp_path):
+    from eonmedimage.core.image import ImageVolume, Spatial
+    source = fixture_spec(tmp_path)
+    path = tmp_path / "shift.npz"
+    write_volume(ImageVolume(np.zeros((9,10,12)), Spatial([11,20,30],[.5,1.,2.])),path)
+    with pytest.raises(ValueError,match="voxel grid"):
+        TearEditor(source,path)
+    editor = TearEditor(source)
+    for pose in [(91,0,0),(0,0,np.nan),(0,0,1)]:
+        with pytest.raises(ValueError):
+            editor.plane("A",pose)
+    assert not editor.inspection()["session_confirmed_planes"]
+    with pytest.raises(ValueError):
+        list(editor.plane("A").views(width=0))
