@@ -116,6 +116,12 @@ class Plane:
             labels[valid] += code*mask.data[loc].astype(np.uint8)
         return labels, coords
 
+    def intensities(self, intensity, coords):
+        if intensity.shape!=self.shape or not self.spatial.same(intensity.spatial):
+            raise ValueError("Inconsistent intensity grid.")
+        return map_coordinates(intensity.data, coords.transpose(2,0,1),
+                               order=1, mode="nearest", output=np.float64)
+
     def views(self, intensity=None, level=200., width=700., opacity=.4):
         """UV drawing plane and UN/VN reference planes with a common physical scale."""
         if not np.isfinite([level,width,opacity]).all() or width<=0 or not 0<=opacity<=1:
@@ -125,10 +131,7 @@ class Plane:
             labels, coords = (self.image,self.indices) if frame is f else self._sample(frame)
             rgb = PALETTE[labels]
             if intensity is not None:
-                if intensity.shape!=self.shape or not self.spatial.same(intensity.spatial):
-                    raise ValueError("Inconsistent intensity grid.")
-                values = map_coordinates(intensity.data, coords.transpose(2,0,1),
-                                         order=1, mode="nearest", output=np.float64)
+                values = self.intensities(intensity, coords)
                 gray = np.clip((values-level)/width + .5, 0., 1.)[...,None]*255
                 alpha = np.where(labels==4,1.,np.where(labels==0,0.,opacity))[...,None]
                 rgb = np.rint(gray*(1-alpha)+rgb*alpha).astype(np.uint8)

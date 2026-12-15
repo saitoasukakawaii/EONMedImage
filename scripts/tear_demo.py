@@ -17,6 +17,8 @@ def generate(root):
                  distal=(abs(x)<=1)&((y/5)**2+((z-44)/2)**2<=1))
     intensity = np.where(tube, 280 + 3*x - y + z, -150).astype(np.int16)
     write_volume(ImageVolume(intensity,spatial),root/"intensity.npz")
+    edge = np.where((abs(y)<=4)&(abs(z-18)<=3)&(abs(x)<=1), 420, 50).astype(np.int16)
+    write_volume(ImageVolume(edge,spatial),root/"edge.npz")
     for name,data in masks.items():
         write_volume(ImageVolume(data,spatial,"mask"),root/(name+".npz"))
     paths = dict(coordinate_system="LPS",units="mm",paths=[dict(points=[[-4,0,2],[-4,0,58]])])
