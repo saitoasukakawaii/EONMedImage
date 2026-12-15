@@ -75,13 +75,16 @@ def render(st):
         low=st.number_input("Window minimum",value=-100.,key="le_low")
         high=st.number_input("Window maximum",value=500.,key="le_high")
         highlight=st.text_input("Highlight positive label (optional)",value="1",key="le_highlight")
-        data=reformat(image,center,half_width_mm=width,pixel_step_mm=step,overlay=session.volume())
+        current_labels=session.volume()
+        data=reformat(image,center,half_width_mm=width,pixel_step_mm=step,overlay=current_labels)
         views=[preview_rgb(data,i,low,high,label_id=int(highlight) if highlight.strip() else None)
                for i in range(3)]
         for i,col in enumerate(st.columns(3)):
             col.image(views[i],caption=str(data["view_names"][i]))
         mid=data["valid"].shape[1]//2
         st.json(pixel_info(data,0,mid,mid))
+        from .surface_panel import render as render_surfaces
+        render_surfaces(st, current_labels, data, "edit3d")
     except (ValueError,TypeError,RuntimeError,OverflowError,UnboundLocalError) as exc:
         st.error(f"Invalid preview: {type(exc).__name__}.")
     report=session.report()

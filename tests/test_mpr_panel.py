@@ -14,7 +14,10 @@ class UI:
     def caption(self,*a): pass
     def warning(self,*a): pass
     def text_input(self,name,key): return self.fields[key]
-    def checkbox(self,name,key): return self.review
+    def checkbox(self,name,key):
+        if key == "mpr_reviewed": return self.review
+        assert key == "mpr3d_show"
+        return False  # 3D is a separate opt-in, exercised by AppTest.
     def number_input(self,name,value,key):
         return {"mpr_width":2.,"mpr_step":.5}.get(key,value)
     def columns(self,n): return [self]*n

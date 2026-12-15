@@ -131,3 +131,7 @@ Export reviewed native CT/MR labels with per-frame source references and replay 
 ## MEDIMG-IMAGING-08C: viewer interoperability
 
 [Run the synthetic viewer checks](docs/MEDIMG_IMAGING_08C_VIEWERS.md) to exercise 3D Slicer DICOM SEG, NRRD and NIfTI import and ParaView VTI loading with independently specified voxel and physical-coordinate expectations.
+
+## MEDIMG-IMAGING-09: linked 3D segmentation preview
+
+Install `.[gui,medical]` and enable **Show 3D segmentation** in Linked MPR viewer with a label overlay or in Local segmentation editor. Inspect multiple surfaces, cut through a shared plane, and export a PNG or unreviewed measurement JSON. See [3D preview tutorial and limits](docs/MEDIMG_IMAGING_09_PREVIEW.md).
