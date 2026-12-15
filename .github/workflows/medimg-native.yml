@@ -1,0 +1,37 @@
+name: MEDIMG native parity
+on:
+  push:
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_backend.py', '.github/workflows/medimg-native.yml']
+  pull_request:
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_backend.py', '.github/workflows/medimg-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cmake -S native -B build-sdk -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-sdk --config Release
+      - run: ctest --test-dir build-sdk -C Release --output-on-failure
+      - run: cmake --install build-sdk --config Release --prefix installed-sdk
+      - run: cmake -S native/examples -B consumer -DCMAKE_PREFIX_PATH="${{ github.workspace }}/installed-sdk"
+      - run: cmake --build consumer --config Release
+      - run: ctest --test-dir consumer -C Release --output-on-failure
+      - run: python -m pip install ".[test]" ./native
+      - if: runner.os == 'Linux'
+        run: python -m pip install "SimpleITK>=2.3,<3" "vtk>=9.2,<10"
+      - run: python -c "from eonmedimage.backend import name; assert name=='cpp'"
+        env:
+          EONMEDIMAGE_BACKEND: cpp
+      - run: python -m pytest -q -rs
+        env:
+          EONMEDIMAGE_BACKEND: cpp

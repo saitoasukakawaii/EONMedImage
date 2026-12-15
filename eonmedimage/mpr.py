@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from .backend import native
 from scipy.ndimage import map_coordinates
 from scipy.spatial.transform import Rotation
 
@@ -106,6 +107,15 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
     for i, (u,v,normal) in enumerate(axes):
         affine[i,:3,:3] = np.column_stack((u*step,v*step,normal))
         affine[i,:3,3] = center+off[0]*(u+v)
+        if native is not None and overlay is None:
+            if not np.isfinite(affine[i]).all():
+                raise ValueError("nonfinite MPR coordinates")
+            columns = center + off[:,None]*u
+            samples, inside = native.scan(np.require(samples_source,requirements=["C","A"]),
+                columns,np.broadcast_to(v,columns.shape),off,image.spatial.origin,
+                np.linalg.inv(image.spatial.matrix),tol)
+            intensity[i],valid[i] = samples.T,inside.T
+            continue
         world = center+off[None,:,None]*u+off[:,None,None]*v
         ijk = image.spatial.index(world)
         if not np.isfinite(ijk).all() or not np.isfinite(affine[i]).all():
@@ -114,8 +124,11 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
         valid[i] = keep
         coords = np.clip(ijk[keep], 0, hi)
         if len(coords):
-            samples = map_coordinates(samples_source, coords.T, order=1,
-                                      output=np.float64, mode="nearest", prefilter=False)
+            if native is not None:
+                samples = native.linear(np.require(samples_source,requirements=["C","A"]),coords)
+            else:
+                samples = map_coordinates(samples_source,coords.T,order=1,output=np.float64,
+                                          mode="nearest",prefilter=False)
             if not np.isfinite(samples).all():
                 raise ValueError("nonfinite MPR intensity")
             intensity[i,keep] = samples

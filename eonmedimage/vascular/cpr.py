@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from ..backend import native
 from scipy.ndimage import map_coordinates
 
 from ..core.image import ImageVolume
@@ -96,6 +97,11 @@ def curved_reformat(image, path, *, half_width_mm, sample_step_mm, station_step_
     tol = 64*np.finfo(float).eps*max(1.,float(np.max(hi)))
     for i, angle in enumerate(np.deg2rad(angles)):
         direction = np.cos(angle)*u + np.sin(angle)*v
+        if native is not None and overlay is None:
+            result["intensity"][i],result["valid"][i] = native.scan(
+                np.require(image.data,requirements=["C","A"]),origins,direction,offsets,
+                image.spatial.origin,np.linalg.inv(image.spatial.matrix),tol)
+            continue
         world = origins[:,None,:] + offsets[None,:,None]*direction[:,None,:]
         ijk = image.spatial.index(world)
         if not np.isfinite(ijk).all():
@@ -104,8 +110,11 @@ def curved_reformat(image, path, *, half_width_mm, sample_step_mm, station_step_
         coords = np.clip(ijk[valid],0,hi)
         result['valid'][i] = valid
         if len(coords):
-            samples = map_coordinates(image.data, coords.T, order=1, output=np.float64,
-                                      mode='nearest', prefilter=False)
+            if native is not None:
+                samples = native.linear(np.require(image.data,requirements=["C","A"]),coords)
+            else:
+                samples = map_coordinates(image.data,coords.T,order=1,output=np.float64,
+                                          mode="nearest",prefilter=False)
             if not np.isfinite(samples).all():
                 raise ValueError('nonfinite CPR intensity samples')
             result['intensity'][i,valid] = samples

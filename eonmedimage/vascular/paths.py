@@ -1,6 +1,7 @@
 """Seed-constrained image paths, physical radii and optional VMTK surface backend."""
 from dataclasses import dataclass
 import numpy as np
+from ..backend import native
 from scipy.ndimage import distance_transform_edt
 from skimage.graph import MCP_Geometric
 from ..segmentation import seed_index
@@ -22,6 +23,8 @@ class VesselPath:
 
     @property
     def arc_length(self):
+        if native is not None:
+            return native.arc_length(self.points)
         return np.r_[0.,np.cumsum(np.linalg.norm(np.diff(self.points,axis=0),axis=1))]
 
     def resample(self,step_mm):
