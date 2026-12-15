@@ -263,7 +263,7 @@ def _json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"),object_pairs_hook=pairs)
 
 
-def measure_spec(spec_path, output_path):
+def load_spec(spec_path):
     spec_path = Path(spec_path).resolve()
     spec = _json(spec_path)
     required = {"true_lumen","false_lumen","tears","coordinate_system","units","reviewed"}
@@ -271,12 +271,11 @@ def measure_spec(spec_path, output_path):
             or spec["reviewed"] is not True or (spec["coordinate_system"],spec["units"])!=("LPS","mm")
             or ("paths" in spec)!=("path_index" in spec)):
         raise ValueError("explicit reviewed LPS/mm tear specification required")
+    if not isinstance(spec.get("contours", {}), dict):
+        raise ValueError("contours must be a named object")
     names = spec["tears"]
     if not isinstance(names,dict) or not 1<=len(names)<=MAX_TEARS:
         raise ValueError("bounded tear mask specification required")
-    out = Path(output_path)
-    if out.suffix.lower()!=".json" or out.exists() or out.is_symlink():
-        raise ValueError("new JSON report required")
     base = spec_path.parent
     tl,fl = (read_volume(base/spec[k],"mask") for k in ("true_lumen","false_lumen"))
     if tl.data.size>MAX_VOXELS or tl.data.size*(2+len(names))>MAX_TOTAL_VOXELS:
@@ -298,6 +297,14 @@ def measure_spec(spec_path, output_path):
         if mask.shape!=tl.shape or not mask.spatial.same(tl.spatial):
             raise ValueError("tear mask geometry mismatch")
         masks[name] = mask
+    return spec, tl, fl, masks, path
+
+
+def measure_spec(spec_path, output_path):
+    out = Path(output_path)
+    if out.suffix.lower()!=".json" or out.exists() or out.is_symlink():
+        raise ValueError("new JSON report required")
+    spec,tl,fl,masks,path = load_spec(spec_path)
     report = measure_tears(tl,fl,masks,path=path,contours=spec.get("contours"))
     report["path_index"] = spec.get("path_index")
     text = json.dumps(report,indent=2,allow_nan=False)+"\n"

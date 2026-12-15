@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+body{margin:0;font:14px system-ui;background:#112639;color:#eaf2fb;border-radius:10px}
+header{padding:9px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button{font:inherit;background:#25445d;border:1px solid #58718a;color:#fff;border-radius:7px;padding:5px 10px;cursor:pointer}
+button:disabled{opacity:.45}
+canvas{display:block;width:min(100%,450px);height:auto;margin:auto;touch-action:none;cursor:crosshair}
+footer{padding:10px 14px;color:#bed3de}
+#count{margin-right:auto}
+</style>
+<header><span id="count"></span><button id="undo">Undo</button><button id="clear">Clear</button></header>
+<canvas width="802" height="802" aria-label="Tear plane contour"></canvas>
+<footer>Click to add · drag to move · right-click a vertex to delete</footer>
+<script>
+"use strict";
+const canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d");
+const undo=document.querySelector("#undo"), clear=document.querySelector("#clear");
+const send=(type,fields)=>parent.postMessage({isStreamlitMessage:true,type:"streamlit:"+type,...fields},"*");
+let revision="",pts=[],historyStack=[],index=-1,before=null,image=null,side=401;
+function draw(){
+  if(!image)return;
+  const k=canvas.width/side;
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(image,0,0,canvas.width,canvas.height);
+  ctx.beginPath();
+  pts.forEach(([x,y],i)=>ctx[i?"lineTo":"moveTo"]((x+.5)*k,(y+.5)*k));
+  if(pts.length>=3)ctx.closePath();
+  ctx.lineWidth=5;ctx.strokeStyle="#173246";ctx.stroke();
+  ctx.lineWidth=2.5;ctx.strokeStyle="#ffffff";ctx.stroke();
+  pts.forEach(([x,y],i)=>{
+    ctx.beginPath();ctx.arc((x+.5)*k,(y+.5)*k,7,0,Math.PI*2);
+    ctx.fillStyle=i?"#ffffff":"#fa4757";ctx.fill();ctx.strokeStyle="#122739";ctx.stroke();
+  });
+  document.querySelector("#count").textContent=pts.length+" / 256 vertices";
+  undo.disabled=!historyStack.length;clear.disabled=!pts.length;
+}
+function submit(){
+  draw();send("setComponentValue",{value:{revision,points:pts},dataType:"json"});
+}
+function save(old){
+  if(JSON.stringify(old)===JSON.stringify(pts))return;
+  historyStack.push(old);if(historyStack.length>64)historyStack.shift();
+  submit();
+}
+function point(e){
+  const r=canvas.getBoundingClientRect();
+  return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(f=>Math.max(0,Math.min(side-1,f*side-.5)));
+}
+function nearest(p){
+  let best=9*side/canvas.clientWidth,hit=-1;
+  pts.forEach(([x,y],i)=>{const d=Math.hypot(x-p[0],y-p[1]);if(d<best){best=d;hit=i;}});
+  return hit;
+}
+canvas.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary||!image)return;
+  const p=point(e);index=nearest(p);before=pts.slice();
+  if(index<0){if(pts.length>=256)return;index=pts.length;pts.push(p);}
+  canvas.setPointerCapture(e.pointerId);draw();
+};
+canvas.onpointermove=e=>{if(index>=0&&e.isPrimary){pts[index]=point(e);draw();}};
+canvas.onpointerup=e=>{if(index>=0&&e.isPrimary){index=-1;save(before);}};
+canvas.onpointercancel=()=>{if(index>=0){pts=before;index=-1;draw();}};
+canvas.oncontextmenu=e=>{
+  e.preventDefault();const i=nearest(point(e));
+  if(i>=0){const old=pts.slice();pts.splice(i,1);save(old);}
+};
+undo.onclick=()=>{if(historyStack.length){pts=historyStack.pop();submit();}};
+clear.onclick=()=>{const old=pts;pts=[];save(old);};
+window.addEventListener("message",e=>{
+  if(e.source!==parent||e.data.type!=="streamlit:render")return;
+  const args=e.data.args;
+  if(args.revision!==revision){
+    revision=args.revision;side=args.side;pts=args.initial;index=-1;historyStack=[];
+    const bytes=atob(args.data), colors=[[20,40,58],[35,172,159],[232,116,78],[242,194,73],[132,56,116]];
+    image=document.createElement("canvas");image.width=image.height=side;
+    const c=image.getContext("2d"), data=c.createImageData(side,side);
+    for(let i=0;i<bytes.length;i++)data.data.set([...colors[bytes.charCodeAt(i)],255],4*i);
+    c.putImageData(data,0,0);draw();
+  }
+  send("setFrameHeight",{height:document.body.scrollHeight+2});
+});
+new ResizeObserver(()=>send("setFrameHeight",{height:document.body.scrollHeight+2})).observe(document.body);
+send("componentReady",{apiVersion:1});
+</script>
+</html>
