@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;color:#d7e5f0;background:#102233;border-radius:12px;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:9px 14px;min-height:48px}
+button{margin-left:auto;color:#ddf6f6;background:#204259;border:1px solid #458291;white-space:nowrap;border-radius:7px;cursor:pointer;padding:6px 11px}
+canvas{width:100%;height:390px;display:block;touch-action:none;cursor:crosshair}
+#mark{position:absolute;pointer-events:none;border:2px solid white;box-shadow:0 0 0 2px #b23815;border-radius:50%;width:13px;height:13px;transform:translate(-50%,-50%);background:#f97a38}
+#wrap{position:relative}#axes{position:absolute;bottom:10px;left:14px;color:#aecad8;font-size:12px;pointer-events:none}#status{color:#ffdbac}
+</style>
+<header><span id="status">Drag to rotate · scroll to zoom · click to pick</span><button id="reset">Reset view</button></header>
+<div id="wrap"><canvas aria-label="Isolated segmentation surface"></canvas><span id="axes"></span><div id="mark" hidden></div></div>
+<script>
+"use strict";
+const canvas=document.querySelector("canvas"), mark=document.querySelector("#mark");
+const send=(type,fields)=>parent.postMessage({isStreamlitMessage:true,type:"streamlit:"+type,...fields},"*");
+const gl=canvas.getContext("webgl2",{antialias:true,alpha:false});
+let yaw=0,pitch=0,zoom=1,start=null,revision="",count=0,marker=null,program,vertexBuffer,indexBuffer;
+function shader(type,src){
+  const obj=gl.createShader(type); gl.shaderSource(obj,src); gl.compileShader(obj);
+  if(!gl.getShaderParameter(obj,gl.COMPILE_STATUS)) throw Error("Shader unavailable");
+  return obj;
+}
+function init(){
+  program=gl.createProgram();
+  gl.attachShader(program,shader(gl.VERTEX_SHADER,`#version 300 es
+  in vec3 position;
+  uniform mat3 camera;
+  uniform vec2 scale;
+  out vec3 eye;
+  void main(){eye=camera*position;gl_Position=vec4(eye.xy*scale,-eye.z,1.);}`));
+  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`#version 300 es
+  precision highp float;
+  in vec3 eye; out vec4 rgba;
+  void main(){
+    vec3 n=normalize(cross(dFdx(eye),dFdy(eye)));
+    float light=.28+.72*max(0.,dot(n,normalize(vec3(-.4,.6,.9))));
+    rgba=vec4(vec3(.22,.84,.79)*light+vec3(.03,.06,.09),1.);
+  }`));
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error("WebGL link failed");
+  gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+  vertexBuffer=gl.createBuffer();indexBuffer=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,vertexBuffer);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
+  const loc=gl.getAttribLocation(program,"position");
+  gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0);
+}
+function draw(){
+  if(!program||!count)return;
+  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(2,devicePixelRatio);
+  if(!w||!h)return;
+  if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
+    canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);
+  }
+  gl.viewport(0,0,canvas.width,canvas.height);
+  const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pitch),s=Math.sin(pitch);
+  const lps=v=>v.map(t=>t.toFixed(2)).join(", ");
+  document.querySelector("#axes").textContent="LPS · Right ["+lps([a,b,0])+"]   Up ["+lps([-b*s,a*s,c])+"]";
+  gl.uniformMatrix3fv(gl.getUniformLocation(program,"camera"),false,[a,-b*s,b*c,b,a*s,-a*c,0,c,s]);
+  const k=zoom*Math.min(w,h);
+  gl.uniform2f(gl.getUniformLocation(program,"scale"),k/w,k/h);
+  gl.clearColor(.063,.133,.2,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0);
+  mark.hidden=!marker;
+  if(marker){mark.style.left=(w+marker.x*k)/2+"px";mark.style.top=(h-marker.y*k)/2+"px";}
+}
+const bytes=s=>Uint8Array.from(atob(s),ch=>ch.charCodeAt(0));
+window.addEventListener("message",e=>{
+  if(e.source!==parent||e.data.type!=="streamlit:render")return;
+  const args=e.data.args;
+  try{
+    if(!gl)throw Error("WebGL 2 is unavailable");
+    if(!program)init();
+    if(revision!==args.revision){
+      marker=null;revision=args.revision;
+      gl.bufferData(gl.ARRAY_BUFFER,bytes(args.vertices),gl.STATIC_DRAW);
+      const indices=bytes(args.faces);count=indices.length/4;
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    }
+    draw();
+  }catch(err){document.querySelector("#status").textContent=err.message+". Use the manual brush.";}
+  send("setFrameHeight",{height:document.body.scrollHeight+2});
+});
+function clearPick(){
+  if(marker)send("setComponentValue",{value:null,dataType:"json"});
+  marker=null;
+}
+canvas.onpointerdown=e=>{
+  if(!gl||e.button!==0||!count)return;
+  canvas.setPointerCapture(e.pointerId);start={x:e.clientX,y:e.clientY,yaw,pitch,drag:false};
+};
+canvas.onpointermove=e=>{
+  if(!start)return;
+  const dx=e.clientX-start.x,dy=e.clientY-start.y;
+  if(Math.hypot(dx,dy)>4)start.drag=true;
+  if(!start.drag)return;
+  yaw=(start.yaw-dx*.01)%(2*Math.PI);
+  pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,start.pitch+dy*.01));clearPick();draw();
+};
+canvas.onpointercancel=()=>{start=null;};
+canvas.onpointerup=e=>{
+  const old=start;start=null;
+  if(!old||old.drag||Math.hypot(e.clientX-old.x,e.clientY-old.y)>4)return;
+  const r=canvas.getBoundingClientRect(), k=zoom*Math.min(r.width,r.height);
+  marker={x:(2*(e.clientX-r.left)-r.width)/k,y:(r.height-2*(e.clientY-r.top))/k};
+  draw();send("setComponentValue",{value:{revision,yaw,pitch,...marker},dataType:"json"});
+};
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.6,Math.min(6,zoom*Math.exp(-e.deltaY*.001)));draw();};
+document.querySelector("#reset").onclick=()=>{yaw=pitch=0;zoom=1;clearPick();draw();};
+new ResizeObserver(draw).observe(canvas);
+send("componentReady",{apiVersion:1});
+</script>
+</html>

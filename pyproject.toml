@@ -27,3 +27,6 @@ include = ["eonmedimage*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+eonmedimage = ["picker_static/*.html"]

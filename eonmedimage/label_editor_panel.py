@@ -1,4 +1,6 @@
 """Local interactive label editing, using the existing MPR renderer."""
+from uuid import uuid4
+
 import numpy as np
 
 from .io.volume import read_volume
@@ -42,6 +44,7 @@ def render(st):
             else:
                 session=LabelSession(labels,allowed_ids,max_edits=budget)
             st.session_state[key]=(identity,image,session)
+            st.session_state["pick_session"]=uuid4().hex
         except (ValueError,OSError,TypeError,RuntimeError,KeyError,OverflowError) as exc:
             st.session_state.pop(key,None)
             st.error(f"Cannot load local edit session: {type(exc).__name__}.")
@@ -54,19 +57,37 @@ def render(st):
         return
     _,image,session=current
     default=image.spatial.world((np.asarray(image.shape)-1)/2)
-    raw=st.text_input("Shared LPS center x y z (mm; blank = image center)",key="le_center")
+    picking=st.checkbox("Pick brush center on a 3D surface",key="le_pick")
+    target=None
+    if picking:
+        from .picker_panel import render as render_picker
+        target=render_picker(st,session)
+        raw=""
+    else:
+        st.session_state.pop("pick_identity",None)
+        raw=st.text_input("Shared LPS center x y z (mm; blank = image center)",key="le_center")
     radius=float(st.number_input("Brush radius (mm)",min_value=.01,max_value=1000.,
                                  value=1.,key="le_radius"))
-    old=st.text_input("Change only old label",value="0",key="le_old")
+    if picking:
+        old=target["label"] if target else None
+        if target:
+            st.caption(f"Only voxels with label {old} can change.")
+    else:
+        old=st.text_input("Change only old label",value="0",key="le_old")
     new=st.text_input("To new label",value="1",key="le_new")
     try:
         center=[float(x) for x in raw.split()] if raw.strip() else default.tolist()
-        if st.button("Apply guarded 3D brush",key="le_apply"):
+        if target:
+            center=target["center_lps_mm"]
+        if st.button("Apply guarded 3D brush",key="le_apply",disabled=picking and target is None):
             session.brush(center,radius,int(old),int(new))
+            if picking: st.rerun()
         if st.button("Undo stroke",key="le_undo",disabled=not session.can_undo):
             session.undo()
+            if picking: st.rerun()
         if st.button("Redo stroke",key="le_redo",disabled=not session.can_redo):
             session.redo()
+            if picking: st.rerun()
     except (ValueError,TypeError,OverflowError) as exc:
         st.error(str(exc))
     try:
