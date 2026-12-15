@@ -122,4 +122,8 @@ Compare reviewed baseline and follow-up native label sections after independentl
 
 ## MEDIMG-IMAGING-08A: verified scalar volume exchange
 
-Export native intensity, mask and label volumes to NIfTI, NRRD, MHA, VTI and NPZ with exact voxel and physical geometry round-trip gates and replayable hash manifests. Run `eonmedimage volume-exchange spec.json new-directory` or select Verified volume exchange. See [volume exchange documentation](docs/MEDIMG_IMAGING_08A_EXCHANGE.md). DICOM SEG requires a separate source-reference-aware workflow.
+Export native intensity, mask and label volumes to NIfTI, NRRD, MHA, VTI and NPZ with exact voxel and physical geometry round-trip gates and replayable hash manifests. Run `eonmedimage volume-exchange spec.json new-directory` or select Verified volume exchange. See [volume exchange documentation](docs/MEDIMG_IMAGING_08A_EXCHANGE.md). For DICOM SEG see below.
+
+## MEDIMG-IMAGING-08B: manual DICOM SEG
+
+Export reviewed native CT/MR labels with per-frame source references and replay verification using [local DICOM SEG exchange](docs/MEDIMG_IMAGING_08B_SEG.md). The SEG may contain identifying information. Keep it in controlled storage.

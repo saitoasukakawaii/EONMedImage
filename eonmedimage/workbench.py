@@ -11,6 +11,8 @@ ACTIONS={
  'Verify segmentation edit proposal':('label-edit-verify',('Original label volume','Unreviewed proposal NPZ')),
  'Multiplanar reformat (MPR)':('mpr',('Reviewed MPR specification JSON','New MPR NPZ')),
  'Curved planar reformat (CPR)':('cpr',('Reviewed CPR specification JSON','New CPR NPZ')),
+ 'Export manual DICOM SEG':('dicom-seg',('Reviewed manual SEG specification JSON','New local DICOM SEG')),
+ 'Verify manual DICOM SEG':('dicom-seg-verify',('Reviewed manual SEG specification JSON','Existing local DICOM SEG')),
  'Verified volume exchange':('volume-exchange',('Reviewed volume exchange specification JSON','New exchange directory')),
  'Verify volume exchange bundle':('volume-exchange-verify',('Original volume','Existing exchange directory')),
  'Paired-phase CTA remodeling':('phase-remodeling',('Reviewed paired-phase specification JSON','New remodeling JSON')),

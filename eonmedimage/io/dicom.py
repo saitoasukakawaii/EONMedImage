@@ -42,6 +42,10 @@ def read_series(directory, series_uid=None):
     if series_uid not in groups:
         raise ValueError('selected series not found')
     datasets = [pd.dcmread(p) for p in groups[series_uid]]
+    return _series_volume(datasets)
+
+
+def _series_volume(datasets):
     if len(datasets) < 2:
         raise ValueError('at least two slices required to establish physical spacing')
     first = datasets[0]
