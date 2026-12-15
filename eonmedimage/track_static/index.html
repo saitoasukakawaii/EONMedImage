@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+body{margin:0;background:#101e30;color:#dae6f0;font:14px system-ui;border-radius:10px}
+canvas{display:block;width:min(100%,460px);margin:auto;touch-action:none;cursor:crosshair}
+footer{padding:10px 14px}
+button{background:#275575;border:none;border-radius:5px;padding:7px 10px;color:white;margin-right:8px;cursor:pointer}
+</style>
+<canvas width="920" height="920" aria-label="Lumen section control points"></canvas>
+<footer><button>Revert handles</button>Drag white points · gold = source</footer>
+<script>
+const canvas=document.querySelector("canvas"),ctx=canvas.getContext("2d"),size=canvas.width;
+const send=(type,fields)=>parent.postMessage({isStreamlitMessage:true,type:"streamlit:"+type,...fields},"*");
+let rev="",args,points,base,active=-1,prior;
+function pos(x){return (x/args.span+.5)*size}
+function stroke(ring,color){
+  ctx.beginPath();
+  ring.forEach(([x,y],i)=>ctx[i?"lineTo":"moveTo"](pos(x),pos(y)));
+  ctx.closePath();ctx.lineWidth=4;ctx.strokeStyle=color;ctx.stroke();
+}
+function paint(){
+  ctx.imageSmoothingEnabled=false;ctx.drawImage(base,0,0,size,size);
+  stroke(args.source,"#ffc462");stroke(points,"#56e3f4");
+  points.forEach(([x,y],i)=>{
+    ctx.beginPath();ctx.arc(pos(x),pos(y),i===active?11:7,0,Math.PI*2);
+    ctx.fillStyle=i===active?"#fe637e":"white";ctx.fill();
+    ctx.lineWidth=2;ctx.strokeStyle="#15283c";ctx.stroke();
+  });
+}
+function submit(){
+  paint();send("setComponentValue",{dataType:"json",value:{revision:rev,points}});
+}
+function point(e){
+  const r=canvas.getBoundingClientRect();
+  return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(x=>(x-.5)*args.span);
+}
+canvas.onpointerdown=e=>{
+  if(!args||e.button!==0||!e.isPrimary)return;
+  const [x,y]=point(e);
+  let best=11*args.span/canvas.clientWidth;
+  points.forEach(([u,v],i)=>{const d=Math.hypot(x-u,y-v);if(d<best){best=d;active=i;}});
+  if(active>=0){prior=points[active];canvas.setPointerCapture(e.pointerId);paint();}
+};
+canvas.onpointermove=e=>{if(active>=0&&e.isPrimary){points[active]=point(e);paint();}};
+canvas.onpointerup=e=>{if(active>=0&&e.isPrimary){active=-1;submit();}};
+canvas.onpointercancel=()=>{if(active>=0){points[active]=prior;active=-1;paint();}};
+document.querySelector("button").onclick=()=>{points=args.ring.slice();submit();};
+window.addEventListener("message",e=>{
+  if(e.source!==parent||e.data.type!=="streamlit:render")return;
+  if(rev!==e.data.args.revision){
+    args=e.data.args;rev=args.revision;active=-1;points=args.ring.slice();
+    base=document.createElement("canvas");base.width=base.height=args.side;
+    const c=base.getContext("2d"),data=c.createImageData(args.side,args.side),rgb=atob(args.rgb);
+    for(let i=0;i<args.side**2;i++){
+      for(let k=0;k<3;k++)data.data[4*i+k]=rgb.charCodeAt(3*i+k);
+      data.data[4*i+3]=255;
+    }
+    c.putImageData(data,0,0);paint();
+  }
+  send("setFrameHeight",{height:document.body.scrollHeight+2});
+});
+new ResizeObserver(()=>send("setFrameHeight",{height:document.body.scrollHeight+2})).observe(document.body);
+send("componentReady",{apiVersion:1});
+</script>
+</html>

@@ -63,12 +63,15 @@ def render(st):
     st.caption("Load a reviewed section-profile JSON specification. Changes stay in this session. "
                "Reload to refresh local files. Keep exported anatomy in controlled storage.")
     key = "vessel_explorer"
+    track_key = "vx_track"
     path = st.text_input("Local section-profile specification", key="vx_spec")
     if not st.checkbox("I reviewed the local masks, selected path and permissions.", key="vx_review"):
         st.session_state.pop(key,None)
+        st.session_state.pop(track_key,None)
         return
     if st.button("Load section profile",key="vx_load"):
         st.session_state.pop(key,None)
+        st.session_state.pop(track_key,None)
         try:
             view = Explorer(path)
             st.session_state[key] = (path,view)
@@ -106,6 +109,12 @@ def render(st):
             st.error(str(exc))
     if view.history:
         st.warning("Unreviewed centerline proposal. Stored source files are unchanged.")
+    if track_key in st.session_state and st.session_state[track_key]["track"].path is not view.path:
+        st.session_state.pop(track_key)
+        st.warning("Path changed. Previous contour track cleared.")
+    if st.checkbox("Edit and propagate lumen contours", key="vx_tracks"):
+        from .track_panel import render as render_track
+        render_track(st,view,track_key,section_image)
     report = view.report
     row = report["stations"][index]
     invalid = sum(r["status"] != "ok" for r in report["stations"])

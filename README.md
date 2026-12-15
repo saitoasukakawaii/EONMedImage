@@ -167,3 +167,7 @@ Load a same-grid intensity volume alongside the reviewed masks, adjust the drawi
 ## MEDIMG-IMAGING-10H: assisted tear outlines
 
 Generate an editable polygon from a reviewed mask and adjust it against local CTA gradients. [Try edge snapping, restoration and explicit confirmation](docs/MEDIMG_IMAGING_10H_ASSIST.md).
+
+## MEDIMG-IMAGING-10I: lumen contour propagation
+
+In **Vessel section explorer**, trace a contiguous segment of one lumen, edit cross-sections and reconstruct an open triangle surface. See the [curved vessel walkthrough](docs/MEDIMG_IMAGING_10I_TRACK.md).
