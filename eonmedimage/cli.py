@@ -48,6 +48,8 @@ def main(argv=None):
     a=sub.add_parser('label-edit-verify'); a.add_argument('source'); a.add_argument('proposal')
     a=sub.add_parser('mpr'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('cpr'); a.add_argument('spec'); a.add_argument('output')
+    for name in ('dicom-seg', 'dicom-seg-verify'):
+        a=sub.add_parser(name); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('volume-exchange'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('volume-exchange-verify'); a.add_argument('source'); a.add_argument('directory')
     a=sub.add_parser('phase-remodeling'); a.add_argument('spec'); a.add_argument('output')
@@ -74,6 +76,10 @@ def main(argv=None):
             from .vascular.cpr import reformat_spec
             meta=reformat_spec(args.spec,args.output)
             print(json.dumps({'shape':meta['shape'],'valid_pixels':meta['valid_pixels']})); return 0
+        if c in ('dicom-seg', 'dicom-seg-verify'):
+            from .io.dicom_seg import exchange
+            report=exchange(args.spec, args.output, verify_only=c=='dicom-seg-verify')
+            print(json.dumps(report)); return 0
         if c=='volume-exchange':
             from .io.volume_exchange import export_spec
             report=export_spec(args.spec,args.output)
