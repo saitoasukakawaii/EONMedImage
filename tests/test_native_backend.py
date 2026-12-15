@@ -85,3 +85,31 @@ def test_bad_native_buffers(cpp):
         cpp.stitch(-1,32)
     with pytest.raises(ValueError):
         cpp.linear(np.ones((2,2,3)),[[np.nan,0,0]])
+
+
+def test_vtk_round_trip_candidates(cpp):
+    pytest.importorskip("vtkmodules.vtkCommonDataModel")
+    from eonmedimage.reconstruction import Surface, from_vtk, to_vtk
+    surface=Surface([[0.,0.,0.],[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],np.array([[0,1,2],[0,1,3]]))
+    copy=from_vtk(to_vtk(surface))
+    with patch.object(track_quality,"native",None):
+        ref=track_quality.contacts(surface,copy)
+    with patch.object(track_quality,"native",cpp):
+        assert track_quality.contacts(surface,copy)==ref
+
+
+def test_simpleitk_round_trip(cpp,tmp_path):
+    pytest.importorskip("SimpleITK")
+    from eonmedimage.io.volume import read_volume, write_volume
+    grid=Spatial([2,5,9],[.6,.7,2],np.diag([-1,1,1]))
+    image=ImageVolume(np.arange(9*11*13,dtype=np.int16).reshape(9,11,13),grid)
+    path=tmp_path/"sample.mha"
+    write_volume(image,path)
+    loaded=read_volume(path)
+    assert grid.same(loaded.spatial)
+    def run(src,impl):
+        with patch.object(mpr,"native",impl):
+            return mpr.reformat(src,grid.world([4,5,6]),half_width_mm=3,pixel_step_mm=.25)
+    ref,actual=run(image,None),run(loaded,cpp)
+    np.testing.assert_array_equal(actual["valid"],ref["valid"])
+    np.testing.assert_allclose(actual["intensity"],ref["intensity"],equal_nan=True)

@@ -183,3 +183,7 @@ Edit both lumina on the same path, inspect contact while dragging, and check bot
 ## MEDIMG-IMAGING-10L: branch surfaces and selectable caps
 
 Reconstruct terminal ports from an isolated label and its seeded tree. Inspect cuts, assign one inlet, choose caps and export labelled VTP. [Bifurcation tutorial and limits](docs/MEDIMG_IMAGING_10L_PORTS.md).
+
+## Optional C++20 acceleration and SDK
+
+The default installation continues to use the Python reference implementation. To opt in from a checkout, install `./native` alongside the main package and set `EONMEDIMAGE_BACKEND=cpp` before launch. See [MEDIMG-CPP-01–32 status, build and verification](docs/MEDIMG_CPP.md).

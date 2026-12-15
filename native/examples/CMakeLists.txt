@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.20)
+project(EONMedConsumer LANGUAGES CXX)
+find_package(EONMedImage CONFIG REQUIRED)
+add_executable(consumer consumer.cpp)
+target_link_libraries(consumer PRIVATE EONMed::eonmed_core EONMed::eonmed)
+if(WIN32)
+  add_custom_command(TARGET consumer POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "$<TARGET_FILE:EONMed::eonmed>" "$<TARGET_FILE_DIR:consumer>")
+endif()
+enable_testing()
+add_test(NAME installed_consumer COMMAND consumer)
