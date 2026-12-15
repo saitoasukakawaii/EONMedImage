@@ -134,9 +134,11 @@ def render(st):
         if row["flags"]:
             st.warning(", ".join(f.replace("_"," ") for f in row["flags"]))
         if row["measurements"]:
-            st.dataframe([dict(region=title(name), **{k:v for k,v in item.items()
-                          if k != "centroid_lps_mm"}) for name,item in
-                          row["measurements"]["labels"].items() if item is not None], hide_index=True)
+            st.dataframe([{"Region": title(name), "Area (mm²)": item["area_mm2"],
+                           "Eq. Ø (mm)": item["equivalent_diameter_mm"],
+                           "Components": item["components_4_connected"]}
+                          for name,item in row["measurements"]["labels"].items()
+                          if item is not None], hide_index=True)
         st.caption("Center LPS (mm) " + str(np.round(row["origin_lps_mm"],3).tolist()))
     metric = st.radio("Profile", ["area_mm2","equivalent_diameter_mm"], horizontal=True,
                       format_func=lambda x: "Area" if x=="area_mm2" else "Equivalent diameter")

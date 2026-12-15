@@ -21,3 +21,9 @@ eonmedimage gui
 True and false lumen masks are required. Thrombus and flap are optional. All masks must be disjoint and aligned. Label names are supplied by the operator. No anatomy is inferred. A missing optional mask has no curve. Zero area indicates no samples for a supplied mask. Invalid sections have null measurements and leave gaps. An edge-contact image can still be inspected. A plane beyond image support has no sampled image. The fraction uses true plus false lumen area only. Equivalent diameter is the diameter of a circle of equal sampled area.
 
 Only supplied vertices are sampled. A shift must be nonzero, no larger than the requested half width and end inside the image. A point can still be outside the lumen. At most 64 pending shifts are retained. The session holds a snapshot until reload, review withdrawal or session termination. Each mask is limited to 8 million voxels. Section sampling and 3D reconstruction retain their separate budgets. If reconstruction fails, measurements remain available. No clinical validation or treatment recommendation is implied.
+
+## Synthetic example at station 1
+
+The red plane on the left marks the section displayed on the right. This snapshot shows 1.02 mm of path distance, zero invalid sections out of 51, and a true-lumen fraction of 50.0% rounded to one decimal place.
+
+![Synthetic curved vessel with true lumen, false lumen, flap and measurement table](section-explorer.png)
