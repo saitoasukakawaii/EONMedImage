@@ -19,6 +19,9 @@ def package(branch, selected, inlet):
                     coordinate_system="LPS",units="mm",source_sha256=branch.report["source_sha256"],
                     requested_inset_mm=branch.inset,wall_face_id=0,ports=ports,
                     quality=mesh.quality(),sha256={k:hashlib.sha256(v).hexdigest() for k,v in files.items()})
+    if branch.smoothing_cycles:
+        manifest["smoothing"] = dict(method="taubin_fixed_rims",cycles=branch.smoothing_cycles,
+                                     weights=[.5,-.53],closed_volume_change=branch.volume_change)
     stream = io.BytesIO()
     with zipfile.ZipFile(stream,"w",zipfile.ZIP_DEFLATED) as archive:
         for k,v in files.items():

@@ -1,5 +1,7 @@
 """Triangular reconstruction in physical space with explicit orientation and quality checks."""
 from dataclasses import dataclass
+from functools import lru_cache
+from .backend import native
 import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
@@ -75,11 +77,29 @@ def _closed_vertex_links(surface):
         raise ValueError('fallback surface has disconnected vertex links')
 
 
+@lru_cache(maxsize=1)
+def _binary_cases():
+    """Query the installed reference once for all half-level binary stencils."""
+    cases = [()] * 256
+    bits = np.arange(8)
+    for k in range(1,255):
+        cube = ((k >> bits) & 1).reshape(2,2,2)
+        p,f,_,_ = marching_cubes(cube,.5,allow_degenerate=False,gradient_direction='ascent')
+        if not np.array_equal(2*p,np.rint(2*p)):
+            raise ValueError("Unexpected binary marching-cubes stencil.")
+        codes = (2*p).astype(int) @ [9,3,1]
+        cases[k] = tuple(codes[f].ravel().tolist())
+    return tuple(cases)
+
+
 def mask_to_surface(mask):
     if mask.kind!='mask' or not mask.data.any(): raise ValueError('nonempty binary mask required')
     field=np.pad(mask.data.astype(np.uint8),1)
     def raw(level):
-        p,f,_,_=marching_cubes(field,level,allow_degenerate=False,gradient_direction='ascent')
+        if native is not None and level==.5:
+            p,f = native.binary_surface(field,_binary_cases())
+        else:
+            p,f,_,_=marching_cubes(field,level,allow_degenerate=False,gradient_direction='ascent')
         duplicate=len(f)-len(np.unique(np.sort(f,axis=1),axis=0))
         used,local=np.unique(f.ravel(),return_inverse=True)
         unused=len(p)-len(used)
@@ -149,12 +169,46 @@ def write_vtp(surface,path,face_tags=None):
 
 def clip_plane(surface,origin,normal):
     """Keep positive half-space of a user-specified physical cutting plane."""
-    from vtkmodules.vtkCommonDataModel import vtkPlane
-    from vtkmodules.vtkFiltersCore import vtkClipPolyData,vtkCleanPolyData,vtkTriangleFilter
     o=np.asarray(origin,float); n=np.asarray(normal,float)
     if o.shape!=(3,) or n.shape!=(3,) or not np.isfinite([o,n]).all() or np.linalg.norm(n)==0: raise ValueError('invalid plane')
+    if native is not None:
+        return Surface(*native.cut(surface.points,surface.faces,o,n))
+    from vtkmodules.vtkCommonDataModel import vtkPlane
+    from vtkmodules.vtkFiltersCore import vtkClipPolyData,vtkCleanPolyData,vtkTriangleFilter
     plane=vtkPlane(); plane.SetOrigin(*o); plane.SetNormal(*(n/np.linalg.norm(n)))
     clip=vtkClipPolyData(); clip.SetInputData(to_vtk(surface)); clip.SetClipFunction(plane)
     clean=vtkCleanPolyData(); clean.SetInputConnection(clip.GetOutputPort()); clean.SetTolerance(0)
     tri=vtkTriangleFilter(); tri.SetInputConnection(clean.GetOutputPort()); tri.PassLinesOff(); tri.PassVertsOff(); tri.Update()
     return from_vtk(tri.GetOutput())
+
+def smooth_surface(surface,cycles=1):
+    """Return a new mesh after Taubin passes with every boundary vertex fixed."""
+    if type(cycles) is not int or not 1<=cycles<=10:
+        raise ValueError("Choose 1–10 smoothing cycles.")
+    edges,counts = surface.edges()
+    if np.any(counts>2):
+        raise ValueError("nonmanifold edge")
+    fixed = np.unique(edges[counts==1])
+    if native is not None:
+        p = native.smooth(surface.points,surface.faces,cycles)
+    else:
+        p = surface.points.copy()
+        a,b = edges.T
+        degree = np.bincount(edges.ravel())[:,None]
+        for _ in range(cycles):
+            for weight in (.5,-.53):
+                delta = np.zeros_like(p)
+                diff = p[b]-p[a]
+                np.add.at(delta,b,-diff)
+                np.add.at(delta,a,diff)
+                delta[fixed] = 0.
+                p += weight*delta/degree
+    if not np.array_equal(p[fixed],surface.points[fixed]):
+        raise ValueError("Smoothing displaced a boundary vertex.")
+    result = Surface(p,surface.faces)
+    def normals(mesh):
+        a,b,c = mesh.points[mesh.faces].transpose(1,0,2)
+        return np.cross(b-a,c-a)
+    if np.any(np.einsum("ij,ij->i",normals(result),normals(surface))<=0):
+        raise ValueError("Smoothing would invert a face. Reduce the cycle count.")
+    return result
