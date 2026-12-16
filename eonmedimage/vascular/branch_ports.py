@@ -3,7 +3,8 @@ import numpy as np
 
 from skimage.measure import points_in_poly
 
-from ..reconstruction import Surface, _closed_vertex_links, clip_plane, to_vtk
+from ..backend import native
+from ..reconstruction import smooth_surface, Surface, _closed_vertex_links, clip_plane, to_vtk
 
 
 def terminals(report, inset_mm):
@@ -48,6 +49,18 @@ def _cap(mesh, loop, normal):
     area = signed_area(xy)
     if area<0:
         loop,xy = loop[::-1],xy[::-1]
+    if native is not None:
+        f = loop[native.cap(xy)]
+    else:
+        f = _ears(loop,xy)
+    a,b,c = mesh.points[f].transpose(1,0,2)
+    signed = np.cross(b-a,c-a) @ normal
+    if np.any(signed<=1e-12) or not np.isclose(signed.sum()/2,abs(area),rtol=1e-9):
+        raise ValueError("Inconsistent cap orientation. Adjust the inset.")
+    return f,abs(float(area))
+
+
+def _ears(loop,xy):
     # Cut convex ears without discarding collinear vertices shared with the wall.
     def cross(a,b):
         return a[...,0]*b[...,1]-a[...,1]*b[...,0]
@@ -70,16 +83,14 @@ def _cap(mesh, loop, normal):
         else:
             raise ValueError("Cannot find a valid cap ear.")
     triangles.append(loop[ids])
-    f = np.array(triangles)
-    a,b,c = mesh.points[f].transpose(1,0,2)
-    signed = np.cross(b-a,c-a) @ normal
-    if np.any(signed<=1e-12) or not np.isclose(signed.sum()/2,abs(area),rtol=1e-9):
-        raise ValueError("Inconsistent cap orientation. Adjust the inset.")
-    return f,abs(float(area))
+    return np.array(triangles)
 
 
 class BranchPorts:
-    def __init__(self, editor, inset_mm):
+    def __init__(self, editor, inset_mm, *, smoothing_cycles=0):
+        if type(smoothing_cycles) is not int or not 0<=smoothing_cycles<=10:
+            raise ValueError("Choose 0–10 smoothing cycles.")
+        self.smoothing_cycles = smoothing_cycles
         self.report = editor.report
         self.inset = inset_mm
         self.ports = terminals(self.report,inset_mm)
@@ -93,7 +104,7 @@ class BranchPorts:
             # Move off exact vertex ties, recording the actual plane used.
             distance = (mesh.points-origin) @ normal
             if np.min(np.abs(distance))<1e-5:
-                origin = origin+normal*1e-4
+                origin = origin+normal*min(.01*float(editor.mask.spatial.spacing.min()),.01*inset_mm)
             port["origin_lps_mm"] = origin.tolist()
             for node in self.report["nodes"]:
                 side = (np.array(node["point_lps_mm"])-origin) @ normal
@@ -111,7 +122,7 @@ class BranchPorts:
             mesh = clip_plane(mesh,origin,-normal)
             if mesh.quality()["components"]!=1 or len(mesh.boundary_loops())!=port["id"]:
                 raise ValueError("Ambiguous cut. Shorten the inset or revise terminal seeds.")
-        self.wall = mesh
+        self.wall = smooth_surface(mesh,smoothing_cycles) if smoothing_cycles else mesh
         self.caps = {}
         loops = mesh.boundary_loops()
         for port in self.ports:
@@ -130,7 +141,18 @@ class BranchPorts:
                 mesh.points[loop]-mesh.points[np.roll(loop,1)],axis=1).sum()))
         closed,_ = self.surface(list(self.caps))
         _closed_vertex_links(closed)
-        if closed.quality()["signed_volume_mm3"]<=0:
+        volume = closed.quality()["signed_volume_mm3"]
+        self.volume_change = 0.
+        if smoothing_cycles:
+            original = Surface(mesh.points,closed.faces)
+            previous = original.quality()["signed_volume_mm3"]
+            if previous<=0 or abs(volume/previous-1)>.05:
+                raise ValueError("Smoothing exceeds 5% volume tolerance. Reduce the cycle count.")
+            self.volume_change = volume/previous-1
+            from .track_quality import contacts
+            if contacts(closed)["contact_pairs"]:
+                raise ValueError("Smoothed wall has surface intersections.")
+        if volume<=0:
             raise ValueError("Invalid closed orientation.")
 
     def surface(self, selected):

@@ -246,6 +246,7 @@ static py::tuple scan(py::array data, Array a, Array d, Array offsets, Vec origi
     return py::make_tuple(out,valid);
 }
 
+void bind_surface(py::module_&);
 void bind_vascular(py::module_&);
 
 PYBIND11_MODULE(_eonmed_native,m) {
@@ -254,8 +255,9 @@ PYBIND11_MODULE(_eonmed_native,m) {
     m.def("shift",&shift);
     m.def("stitch",&stitch);
     m.def("laplacian",&laplacian);
-    m.attr("api_version")=2;
+    m.attr("api_version")=3;
     bind_vascular(m);
+    bind_surface(m);
     m.def("linear",&linear);
     m.def("stroke",&stroke);
     m.def("pairs",&pairs);

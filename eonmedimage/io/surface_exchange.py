@@ -69,7 +69,7 @@ def _stl(mesh, label):
     return data, error
 
 
-def _vtp(mesh, label, *, face_ids=None):
+def _vtp(mesh, label, *, face_ids=None, legacy=False):
     try:
         from vtkmodules.vtkIOXML import vtkXMLPolyDataWriter, vtkXMLPolyDataReader
         from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
@@ -80,9 +80,15 @@ def _vtp(mesh, label, *, face_ids=None):
     arr = numpy_to_vtk(ids,deep=True)
     arr.SetName("LabelID")
     poly.GetCellData().SetScalars(arr)
-    if face_ids is not None:
-        face_ids = np.asarray(face_ids,dtype=np.int32)
-        _require(face_ids.shape==(len(mesh.faces),), "Expected one ID per triangle.")
+    if not legacy:
+        version = numpy_to_vtk(np.array([1],np.int32),deep=True)
+        version.SetName("EONMedImage_LPS_mm")
+        poly.GetFieldData().AddArray(version)
+        face_ids = np.zeros(len(mesh.faces),np.int32) if face_ids is None else np.asarray(face_ids)
+        _require(face_ids.shape==(len(mesh.faces),) and face_ids.dtype.kind in "iu"
+                 and face_ids.min()>=0 and face_ids.max()<=np.iinfo(np.int32).max,
+                 "Expected one nonnegative int32 ID per triangle.")
+        face_ids = face_ids.astype(np.int32)
         regions = numpy_to_vtk(face_ids,deep=True)
         regions.SetName("ModelFaceID")
         poly.GetCellData().AddArray(regions)
@@ -99,16 +105,36 @@ def _vtp(mesh, label, *, face_ids=None):
     reader.SetInputString(data)
     reader.Update()
     result = reader.GetOutput()
-    check = from_vtk(result)
-    tags = vtk_to_numpy(result.GetCellData().GetArray("LabelID"))
+    if legacy:
+        # Reproduce the pre-API-3 label-only VTP bytes solely for archive replay.
+        check = from_vtk(result)
+        tags = vtk_to_numpy(result.GetCellData().GetArray("LabelID"))
+    else:
+        check,tags,regions = tagged_surface(result)
+        _require(np.array_equal(regions,face_ids), "VTP face ID mismatch")
     _require(not reader.GetErrorCode() and np.array_equal(check.points,mesh.points)
-             and np.array_equal(check.faces,mesh.faces) and tags.dtype == ids.dtype
-             and np.array_equal(tags,ids), "VTP geometry or label mismatch")
-    if face_ids is not None:
-        regions = result.GetCellData().GetArray("ModelFaceID")
-        _require(regions is not None and np.array_equal(vtk_to_numpy(regions),face_ids),
-                 "VTP face ID mismatch")
+             and np.array_equal(check.faces,mesh.faces) and tags.dtype==ids.dtype
+             and np.array_equal(tags,ids), "VTP geometry or tag mismatch")
     return data, 0.
+
+
+def tagged_surface(poly):
+    """Decode versioned LPS/mm polydata, retaining integer labels without a float cast."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    version = poly.GetFieldData().GetArray("EONMedImage_LPS_mm")
+    labels = poly.GetCellData().GetArray("LabelID")
+    faces = poly.GetCellData().GetArray("ModelFaceID")
+    _require(version is not None and labels is not None and faces is not None
+             and poly.GetPoints() is not None, "Missing version or surface fields")
+    revision = vtk_to_numpy(version)
+    _require(revision.dtype==np.int32 and np.array_equal(revision,[1]) and
+             vtk_to_numpy(poly.GetPoints().GetData()).dtype==np.float64, "Invalid LPS surface schema")
+    mesh = from_vtk(poly)
+    ids,regions = vtk_to_numpy(labels),vtk_to_numpy(faces)
+    _require(ids.dtype==np.uint64 and regions.dtype==np.int32
+             and ids.shape==regions.shape==(len(mesh.faces),) and regions.min()>=0,
+             "Invalid triangle label or port ID")
+    return mesh,ids.copy(),regions.copy()
 
 
 def _json(obj):
@@ -117,6 +143,10 @@ def _json(obj):
 
 def build(volume, labels, formats, *, anatomy=None):
     """Build one archive from the actual volume, never from clipped display triangles."""
+    return _build(volume,labels,formats,anatomy,legacy=False)
+
+
+def _build(volume,labels,formats,anatomy,legacy):
     _require(isinstance(formats,(list,tuple)) and 0 < len(formats) <= 3
              and all(f in FORMATS for f in formats) and len(set(formats)) == len(formats),
              "Select distinct OBJ, STL or VTP formats.")
@@ -137,7 +167,10 @@ def build(volume, labels, formats, *, anatomy=None):
                 layer["anatomy"] = anatomy[label]
             report["layers"].append(layer)
             for fmt in formats:
-                data,error = {"obj":_obj,"stl":_stl,"vtp":_vtp}[fmt](mesh,label)
+                if fmt=="vtp":
+                    data,error = _vtp(mesh,label,legacy=legacy)
+                else:
+                    data,error = {"obj":_obj,"stl":_stl}[fmt](mesh,label)
                 name = f"label_{label}.{fmt}"
                 archive.writestr(name,data)
                 layer["files"][name] = dict(sha256=hashlib.sha256(data).hexdigest(),
@@ -149,6 +182,17 @@ def build(volume, labels, formats, *, anatomy=None):
 def verify(volume, labels, formats, archive, *, anatomy=None):
     """Replay in the same environment. Never extract files or parse outside mesh data."""
     _,expected = build(volume,labels,formats,anatomy=anatomy)
+    try:
+        _match_archive(archive,expected)
+    except ValueError:
+        if "vtp" not in formats:
+            raise
+        _,expected = _build(volume,labels,formats,anatomy,legacy=True)
+        _match_archive(archive,expected)
+    return expected
+
+
+def _match_archive(archive,expected):
     entries = {k:v for layer in expected["layers"] for k,v in layer["files"].items()}
     manifest = _json(expected)
     entries["manifest.json"] = dict(bytes=len(manifest),sha256=hashlib.sha256(manifest).hexdigest())
@@ -163,7 +207,6 @@ def verify(volume, labels, formats, archive, *, anatomy=None):
                          "Surface payload or provenance mismatch")
     except (zipfile.BadZipFile, EOFError, zlib.error) as exc:
         raise ValueError("Invalid surface ZIP") from exc
-    return expected
 
 
 def publish(volume, labels, formats, output, *, anatomy=None):

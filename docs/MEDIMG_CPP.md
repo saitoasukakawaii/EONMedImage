@@ -16,7 +16,9 @@ python -m scripts.benchmark_native
 
 In PowerShell set `$env:EONMEDIMAGE_BACKEND = "cpp"` before starting Python or the GUI. Set it to `python` and restart to return to the reference path. The default is `python`. Explicit `cpp` fails if the module is missing. Optional `auto` falls back only for an absent extension. Incompatible API versions, runtime errors and missing dependencies of an installed module surface to the caller. Rebuild the extension after native changes. There is no binary release in this change.
 
-See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 2 (native package 0.2.0). Upgrade with `python -m pip install --upgrade ./native`. The standalone C ABI is still version 1.
+See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 3 (native package 0.3.0). Upgrade with `python -m pip install --upgrade ./native`. The standalone C ABI is still version 1.
+
+See [surface operations and optional ITK/VTK bridges](MEDIMG_CPP_SURFACES.md) for CPP-17–24.
 
 ### C and C++ consumers
 
@@ -56,14 +58,14 @@ Each row defines the scope for this increment. Integration means a kernel is cal
 | 14 | Intensity reslices and nearest anatomical label profile samples | Frame transforms and measurement reports remain in Python |
 | 15 | Binary lumen and tear boundary tracing plus cyclic ring correspondence | General scalar isocontours and polygon simplification remain in scikit-image |
 | 16 | Physical arc interpolation of anchor displacements and propagated track connectivity | Validation and edit history remain in Python |
-| 17 | Open section surface connectivity | Volumetric marching cubes remains in scikit-image |
-| 18 | Local Laplacian smoothing step | Area correction and rollback remain in Python |
-| 19 | Branch reconstruction retains existing VTK path | Native branch orchestration pending |
-| 20 | Existing port triangulation remains available | Native caps pending |
-| 21 | SimpleITK image to native MPR round-trip test | Direct ITK C++ IO pending |
-| 22 | VTK surface round-trip to native contact kernels | Direct VTK SDK bridge pending |
-| 23 | Existing medical readers retained | Native medical file readers pending |
-| 24 | LPS arrays, indexed faces and existing export formats | Versioned native file exchange pending |
+| 17 | Native binary marching-cubes traversal and shared vertex assembly | Reference stencils and duplicate-face retry use scikit-image |
+| 18 | Taubin wall smoothing with fixed boundaries and circular Laplacian | Edit history and quality gates remain in Python |
+| 19 | Shared-edge half-space clipping integrated with branch cuts | Port placement and crossing checks remain in Python |
+| 20 | Outward oriented cap triangulation with collinear rim vertices | Polygon validation and cap selection remain in Python |
+| 21 | Installed ITK image bridge with XYZ conversion and LPS geometry | Buffered scalar 3D images only |
+| 22 | Direct VTK tagged polydata bridge | Triangles only |
+| 23 | Native ITK MHA, NRRD and NIfTI scalar reader and writer | DICOM and Python IO stay on existing readers |
+| 24 | Versioned LPS/mm VTP with cross-language replay | Generic untagged files use existing importers |
 | 25 | Versioned C ABI with error codes | Additional operations |
 | 26 | Caller-owned sampling buffers for host clients | EONStudio integration pending |
 | 27 | Indexed area API and C++ consumer example | EONMesh integration pending |

@@ -1,9 +1,9 @@
 name: MEDIMG native parity
 on:
   push:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_backend.py', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', '.github/workflows/medimg-native.yml']
   pull_request:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_backend.py', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', '.github/workflows/medimg-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,3 +35,26 @@ jobs:
       - run: python -m pytest -q -rs
         env:
           EONMEDIMAGE_BACKEND: cpp
+  native-bridges:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install C++ development libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libinsighttoolkit5-dev libvtk9-dev
+      - name: Build and test the installed SDK with ITK and VTK
+        run: |
+          cmake -S native -B sdk -DCMAKE_BUILD_TYPE=Release
+          cmake --build sdk -j2
+          cmake --install sdk --prefix "$PWD/installed"
+          cmake -S native/bridges -B bridges -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/installed"
+          cmake --build bridges -j2
+          ctest --test-dir bridges --output-on-failure
+      - name: Check C++ and Python interoperability
+        run: |
+          python -m pip install . "SimpleITK>=2.3,<3" "vtk>=9.2,<10"
+          python native/bridges/interop.py bridges
