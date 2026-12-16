@@ -43,6 +43,9 @@ int main(int argc,char** argv) {
     auto poly=to_vtk(surface);
     poly->GetFieldData()->RemoveArray("EONMedImage_LPS_mm");
     rejects([&] { from_vtk(*poly); });
+    auto invalid=surface;
+    invalid.mesh.faces[1]={2,1,0};
+    rejects([&] { to_vtk(invalid); });
     surface.regions.pop_back();
     rejects([&] { to_vtk(surface); });
     std::cout<<"Native image and tagged polydata checks passed\n";

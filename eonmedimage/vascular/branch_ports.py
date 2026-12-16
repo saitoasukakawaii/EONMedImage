@@ -104,7 +104,7 @@ class BranchPorts:
             # Move off exact vertex ties, recording the actual plane used.
             distance = (mesh.points-origin) @ normal
             if np.min(np.abs(distance))<1e-5:
-                origin = origin+normal*1e-4
+                origin = origin+normal*min(.01*float(editor.mask.spatial.spacing.min()),.01*inset_mm)
             port["origin_lps_mm"] = origin.tolist()
             for node in self.report["nodes"]:
                 side = (np.array(node["point_lps_mm"])-origin) @ normal

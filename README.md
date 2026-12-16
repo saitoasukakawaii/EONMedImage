@@ -188,4 +188,6 @@ Reconstruct terminal ports from an isolated label and its seeded tree. Inspect c
 
 The default installation continues to use the Python reference implementation. To opt in from a checkout, install `./native` alongside the main package and set `EONMEDIMAGE_BACKEND=cpp` before launch. See [MEDIMG-CPP-01–32 status, build and verification](docs/MEDIMG_CPP.md).
 
-For reviewed skeleton endpoints, multi-target centerlines, physical label sections and contour propagation, see [the vascular walkthrough](docs/MEDIMG_CPP_VASCULAR.md). Rebuild the optional extension for API 2 when upgrading.
+For reviewed skeleton endpoints, multi-target centerlines, physical label sections and contour propagation, see [the vascular walkthrough](docs/MEDIMG_CPP_VASCULAR.md). Rebuild the optional extension for API 3 when upgrading.
+
+[CPP-17–24 surface and SDK guide](docs/MEDIMG_CPP_SURFACES.md) covers fixed-rim wall smoothing, branch clipping, port closure, direct ITK image access and tagged VTP exchange.

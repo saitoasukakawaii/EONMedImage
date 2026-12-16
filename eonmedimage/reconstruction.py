@@ -5,7 +5,7 @@ from .backend import native
 import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
-from skimage.measure import marching_cubes
+from skimage.measure import marching_cubes as _reference_cubes
 
 
 @dataclass(frozen=True, eq=False)
@@ -84,7 +84,7 @@ def _binary_cases():
     bits = np.arange(8)
     for k in range(1,255):
         cube = ((k >> bits) & 1).reshape(2,2,2)
-        p,f,_,_ = marching_cubes(cube,.5,allow_degenerate=False,gradient_direction='ascent')
+        p,f,_,_ = _reference_cubes(cube,.5,allow_degenerate=False,gradient_direction='ascent')
         if not np.array_equal(2*p,np.rint(2*p)):
             raise ValueError("Unexpected binary marching-cubes stencil.")
         codes = (2*p).astype(int) @ [9,3,1]
@@ -92,14 +92,18 @@ def _binary_cases():
     return tuple(cases)
 
 
+def marching_cubes(field,level):
+    """Extract vertices and faces of a padded binary field with outward winding."""
+    if native is not None and level==.5:
+        return native.binary_surface(field,_binary_cases())
+    return _reference_cubes(field,level,allow_degenerate=False,gradient_direction="ascent")[:2]
+
+
 def mask_to_surface(mask):
     if mask.kind!='mask' or not mask.data.any(): raise ValueError('nonempty binary mask required')
     field=np.pad(mask.data.astype(np.uint8),1)
     def raw(level):
-        if native is not None and level==.5:
-            p,f = native.binary_surface(field,_binary_cases())
-        else:
-            p,f,_,_=marching_cubes(field,level,allow_degenerate=False,gradient_direction='ascent')
+        p,f,*_ = marching_cubes(field,level)
         duplicate=len(f)-len(np.unique(np.sort(f,axis=1),axis=0))
         used,local=np.unique(f.ravel(),return_inverse=True)
         unused=len(p)-len(used)

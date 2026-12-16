@@ -13,6 +13,7 @@
 #include <vtkXMLPolyDataReader.h>
 #include <vtkXMLPolyDataWriter.h>
 #include <string>
+#include <set>
 
 namespace eonmed {
 // A scalar field named EONMedImage_LPS_mm identifies the frame and schema.
@@ -28,6 +29,15 @@ struct TaggedMesh {
            mesh.points.size()>std::size_t(std::numeric_limits<vtkIdType>::max()) ||
            labels.size()>std::size_t(std::numeric_limits<vtkIdType>::max())/3)
             throw std::invalid_argument("tagged mesh size mismatch");
+        std::set<Face> faces;
+        std::vector<bool> used(mesh.points.size());
+        for(auto f:mesh.faces) {
+            for(auto i:f) used[i]=true;
+            std::sort(f.begin(),f.end());
+            if(!faces.insert(f).second) throw std::invalid_argument("duplicate face");
+        }
+        if(std::find(used.begin(),used.end(),false)!=used.end())
+            throw std::invalid_argument("unused vertex");
         for(auto tag:regions) if(tag<0) throw std::invalid_argument("negative region");
     }
 };
