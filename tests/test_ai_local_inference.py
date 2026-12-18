@@ -7,12 +7,21 @@ from eonmedimage.exchange.bundle import digest,dump_json
 from eonmedimage.workbench import command
 
 
-def test_cache_inventory_rejects_missing_engine_and_symlink(tmp_path):
+def test_cache_inventory_requires_serialized_engine(tmp_path):
     with pytest.raises(ValueError,match="serialized"):
         trt_cache._inventory(tmp_path)
     p=tmp_path/"a.engine"; p.write_bytes(b"fixture-not-a-real-engine")
     assert trt_cache._inventory(tmp_path)=={"a.engine":digest(p)}
-    (tmp_path/"alias.engine").symlink_to(p)
+
+
+def test_cache_inventory_rejects_symlink(tmp_path):
+    p=tmp_path/"a.engine"; p.write_bytes(b"fixture-not-a-real-engine")
+    try:
+        (tmp_path/"alias.engine").symlink_to(p)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip("Windows account lacks the privilege to create symbolic links")
     with pytest.raises(ValueError,match="unsafe"):
         trt_cache._inventory(tmp_path)
 
