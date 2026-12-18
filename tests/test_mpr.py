@@ -56,6 +56,32 @@ def test_outside_fov_and_nearest_exact_labels():
     assert not data["overlay"][~data["valid"]].any()
 
 
+@pytest.mark.parametrize("offset,expected", [
+    (-1e-7, 4), (-1e-13, 5), (0., 5), (1e-13, 5), (1e-7, 5),
+])
+def test_tilted_half_voxel_labels_and_linear_intensity(offset, expected):
+    basis = rotation_basis([23, -17, 9])
+    grid = Spatial([12, -5, 30], [.8, 1.3, 2.1], basis)
+    z = np.broadcast_to(np.arange(9), (17, 13, 9))
+    image = ImageVolume(z.astype(float), grid)
+    labels = image.with_data(z.astype(np.uint64) + np.uint64(2**63), "label")
+    data = reformat(image, grid.world([8, 6, 4.5+offset]), half_width_mm=3.,
+                    pixel_step_mm=.4, basis_lps=basis, mode="plane", overlay=labels)
+    assert data["valid"].all()
+    assert np.all(data["overlay"] == np.uint64(2**63 + expected))
+    np.testing.assert_allclose(data["intensity"], 4.5+offset, atol=5e-14, rtol=0)
+
+
+def test_overlay_upper_corner_clipped_only_within_tolerance():
+    image = ImageVolume(np.ones((5, 4, 1)))
+    labels = image.with_data(np.arange(20, dtype=np.uint64).reshape(image.shape), "label")
+    for delta, valid in ((1e-14, True), (1e-7, False)):
+        data = reformat(image, [4+delta, 3+delta, 0], half_width_mm=1, pixel_step_mm=1,
+                        mode="plane", overlay=labels)
+        assert bool(data["valid"][0, 1, 1]) is valid
+        assert data["overlay"][0, 1, 1] == (19 if valid else 0)
+
+
 def test_singleton_axis_and_fully_invalid():
     image=ImageVolume(np.ones((1,3,3)))
     data=reformat(image,[0,1,1],half_width_mm=1,pixel_step_mm=1)

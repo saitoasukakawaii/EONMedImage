@@ -97,6 +97,7 @@ int eonmed_mpr_f64(const double* voxels,size_t n,const uint64_t* labels,size_t l
         std::vector<uint64_t> ids(labels?pixels:0);
         const double tol=64*std::numeric_limits<double>::epsilon()
             *std::max(1.,double(*std::max_element(dims.begin(),dims.end())-1));
+        const double tie_tol=std::min(tol,1e-8);
         for(size_t row=0;row<side;++row) {
             const double y=(double(row)-double(half))*step;
             for(size_t col=0;col<side;++col) {
@@ -117,8 +118,12 @@ int eonmed_mpr_f64(const double* voxels,size_t n,const uint64_t* labels,size_t l
                 inside[i]=1;
                 if(labels) {
                     size_t index=0;
-                    for(int k=0;k<3;++k)
-                        index=index*dims[k]+std::min(size_t(p[k]+.5),dims[k]-1);
+                    for(int k=0;k<3;++k) {
+                        const size_t base=size_t(p[k]);  // Already clipped to the voxel-center box.
+                        double fraction=p[k]-double(base);
+                        if(std::abs(fraction-.5)<=tie_tol) fraction=.5;
+                        index=index*dims[k]+std::min(base+size_t(fraction>=.5),dims[k]-1);
+                    }
                     ids[i]=labels[index];
                 }
             }

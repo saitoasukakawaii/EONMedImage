@@ -31,7 +31,8 @@ EON_API int eonmed_sample_f64(const double *voxels, size_t voxel_count,
    Each disjoint output has room for pixel_capacity elements, at least
    (2*half_samples+1)^2, in [row,column] order. Pass NULL,0,NULL for
    labels,label_count,overlay to omit labels. Otherwise labels have the
-   same shape as voxels and use nearest sampling (half ties round up).
+   same shape as voxels and use nearest sampling. Half ties round up
+   within min(1e-8, 64*DBL_EPSILON*max(1,max(shape)-1)) voxel units.
    Outside the closed voxel-center domain out/valid/overlay are NaN/0/0.
    This includes fully outside planes and returns EON_OK. On error no
    output is changed. Only the sampled intensity support is inspected. */

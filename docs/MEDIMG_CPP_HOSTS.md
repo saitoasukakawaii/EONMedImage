@@ -16,7 +16,7 @@ python -m pip install .
 python -m native.bridges.mpr_parity installed-sdk
 ```
 
-For a different install prefix, pass `-p:EonMedPrefix=/absolute/path` to `dotnet run`. The [P/Invoke wrapper](../native/examples/dotnet/Mpr.cs) checks array lengths and shape before entering the C API. The [Python comparison](../native/bridges/mpr_parity.py) loads the installed library directly and uses the Python reference on six synthetic geometries with and without labels. It compares intensity with absolute and relative tolerances of 1e-12 and checks every validity flag and label exactly.
+For a different install prefix, pass `-p:EonMedPrefix=/absolute/path` to `dotnet run`. The [P/Invoke wrapper](../native/examples/dotnet/Mpr.cs) checks array lengths and shape before entering the C API. The [Python comparison](../native/bridges/mpr_parity.py) loads the installed library directly and uses the Python reference on ten synthetic cases with and without labels. It compares intensity with absolute and relative tolerances of 1e-12 and checks every validity flag and label exactly. The rotated half-voxel cases additionally check labels against known voxel indices.
 
 ## Input conventions
 
@@ -27,6 +27,8 @@ For a different install prefix, pass `-p:EonMedPrefix=/absolute/path` to `dotnet
 
 ## Output and errors
 
-Trilinear intensity and nearest labels use the closed voxel-center domain with the Python MPR boundary tolerance. Half-index ties round up. A valid pixel has byte value 1. Outside pixels have NaN intensity, validity 0 and label 0. Even a completely out-of-view plane returns `EON_OK`. Use the validity mask to distinguish padding from a real background label.
+Trilinear intensity and nearest labels use the closed voxel-center domain with boundary tolerance `64 * DBL_EPSILON * max(1, max(shape) - 1)` in index units. The Python and C plane samplers round half-index ties up. Each label coordinate within the smaller of the boundary tolerance and 1e-8 voxels of a half index is treated as a tie. This handles round-off on rotated grids while preserving the original coordinate for trilinear interpolation.
+
+A valid pixel has byte value 1. Outside pixels have NaN intensity, validity 0 and label 0. Even a completely out-of-view plane returns `EON_OK`. Use the validity mask to distinguish padding from a real background label.
 
 Invalid geometry, capacity, overlapping output ranges or nonfinite sampled values cause `EON_INVALID`. Internal errors return `EON_INTERNAL`. Errors leave all output pixels unchanged. The sampler checks only the interpolation support it reads. Validate the input volume on ingestion. For strict all-or-nothing point batches continue using `eonmed_sample_f64`.

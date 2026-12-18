@@ -49,6 +49,16 @@ def _basis(basis):
     return b
 
 
+def _nearest_label_indices(coords, hi, tol):
+    # A rotated world-to-index transform can land on either side of an exact
+    # half voxel. Snap only the tie band and leave linear intensities alone.
+    fraction, base = np.modf(coords)
+    fraction[np.abs(fraction - .5) <= min(tol, 1e-8)] = .5
+    nearest = base.astype(np.intp)
+    nearest += fraction >= .5
+    return np.minimum(nearest, hi, out=nearest)
+
+
 def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
              basis_lps=np.eye(3), mode="orthogonal", overlay=None):
     """Return [view,row,column] arrays and explicit pixel-to-LPS affines.
@@ -133,7 +143,7 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
                 raise ValueError("nonfinite MPR intensity")
             intensity[i,keep] = samples
             if overlay is not None:
-                nearest = np.floor(coords+.5).astype(np.intp)
+                nearest = _nearest_label_indices(coords, hi, tol)
                 result["overlay"][i,keep] = overlay.data[tuple(nearest.T)]
     return result
 

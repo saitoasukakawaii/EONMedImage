@@ -31,7 +31,7 @@ def load_mpr(prefix):
     return mpr
 
 
-def compare(mpr, name, shape, grid, center_xyz, basis, width, step):
+def compare(mpr, name, shape, grid, center_xyz, basis, width, step, expected_indices=None):
     from eonmedimage import ImageVolume
     from eonmedimage.mpr import reformat
 
@@ -66,6 +66,8 @@ def compare(mpr, name, shape, grid, center_xyz, basis, width, step):
                                    atol=1e-12, equal_nan=True, err_msg=context)
         if tags is not None:
             np.testing.assert_array_equal(tags, expected["overlay"][0], err_msg=context)
+            if expected_indices is not None:
+                np.testing.assert_array_equal(tags, ids[expected_indices], err_msg=context)
     print(f"{name}: {valid.sum()}/{out.size} valid pixels, with and without labels")
 
 
@@ -86,7 +88,18 @@ def main():
     compare(mpr, "half-voxel ties", (5, 4, 3), Spatial(), [1.5, 1.5, .5], np.eye(3), 2, .5)
     compare(mpr, "single slice", (1, 5, 4), Spatial(), [0, 2, 2], np.eye(3), 2, 1)
     compare(mpr, "tolerated boundary", (5, 4, 1), Spatial(), [2, 1, -1e-14], np.eye(3), .2, 1)
+    compare(mpr, "upper corner", (5, 4, 1), Spatial(), [4+1e-14, 3+1e-14, 1e-14], np.eye(3), 1, 1)
     compare(mpr, "outside", (5, 4, 1), Spatial(), [2, 1, -1e-7], np.eye(3), 1, 1)
+    # Plane and image axes coincide in world space. The inverse transform
+    # should recover half-step columns and the same Z label for every pixel.
+    basis = rotation_basis([23, -17, 9])
+    tilted = Spatial([12, -5, 30], [.8, 1.3, 2.1], basis)
+    offsets = np.arange(-8, 9)
+    ix = 8 + (offsets + 1) // 2
+    iy = 6 + (8*offsets + 13) // 26  # round(4*offsets / 13)
+    for delta, iz in ((0., 5), (-1e-7, 4), (1e-7, 5)):
+        compare(mpr, f"tilted half-voxel {delta:+g}", (17, 13, 9), tilted,
+                [8, 6, 4.5+delta], basis, 3., .4, (ix[None, :], iy[:, None], iz))
 
 
 if __name__ == "__main__":
