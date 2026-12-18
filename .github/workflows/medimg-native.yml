@@ -1,9 +1,9 @@
 name: MEDIMG native parity
 on:
   push:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_bundle.py', 'examples/branch_bundle.json', '.github/workflows/medimg-native.yml']
   pull_request:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_bundle.py', 'examples/branch_bundle.json', '.github/workflows/medimg-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,7 +26,12 @@ jobs:
       - run: cmake -S native/examples -B consumer -DCMAKE_PREFIX_PATH="${{ github.workspace }}/installed-sdk"
       - run: cmake --build consumer --config Release
       - run: ctest --test-dir consumer -C Release --output-on-failure
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet run --project native/examples/dotnet -c Release
       - run: python -m pip install ".[test]" ./native
+      - run: python -m native.bridges.mpr_parity installed-sdk
       - if: runner.os == 'Linux'
         run: python -m pip install "SimpleITK>=2.3,<3" "vtk>=9.2,<10"
       - run: python -c "from eonmedimage.backend import name; assert name=='cpp'"
@@ -35,6 +40,22 @@ jobs:
       - run: python -m pytest -q -rs
         env:
           EONMEDIMAGE_BACKEND: cpp
+      - uses: actions/checkout@v4
+        if: runner.os == 'Linux'
+        with:
+          repository: saitoasukakawaii/EONMesh
+          ref: daab262aae84a7f3e9be9fda4c424514cbd516f7
+          path: upstream-eonmesh
+          persist-credentials: false
+      - name: Verify branch openings, generate Tet4 and check boundary tags
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install "./upstream-eonmesh[surface]" ".[gui]"
+          EONMEDIMAGE_BACKEND=cpp python -m pytest -q tests/test_native_surfaces.py::test_workbench_smoothing_invalidates_cache
+          EONMEDIMAGE_BACKEND=python python -m pytest -q tests/test_branch_bundle.py
+          EONMEDIMAGE_BACKEND=cpp python -m pytest -q tests/test_branch_bundle.py
+        env:
+          EONMESH_BRANCH: '1'
   native-bridges:
     runs-on: ubuntu-24.04
     steps:

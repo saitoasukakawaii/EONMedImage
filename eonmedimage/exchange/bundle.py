@@ -21,11 +21,16 @@ def digest(path):
     return h.hexdigest()
 
 
+def opening_center(points):
+    """Use EONMesh's welded vertex order even for nearly tied centroids."""
+    return points[np.lexsort((points[:,2],points[:,1],points[:,0]))].mean(axis=0)
+
+
 def port_geometry(surface):
     """Match EONMesh's lexicographic opening IDs and strict relative planarity."""
     out=[]
     for i,loop in enumerate(surface.boundary_loops(),1):
-        p=surface.points[loop]; center=p[np.lexsort((p[:,2],p[:,1],p[:,0]))].mean(axis=0)
+        p=surface.points[loop]; center=opening_center(p)
         scale=np.linalg.norm(np.ptp(p,axis=0)); u,s,v=np.linalg.svd((p-center)/scale,full_matrices=False)
         error=float(np.abs((p-center)@v[2]).max()); uv=(p-center)@v[:2].T
         from ..vascular.contours import _validate_polygon,signed_area
@@ -58,6 +63,7 @@ def export_bundle(directory,surface,ports,*,max_volume_mm3=1.,tolerance_mm=1.,pr
 
     Optional wall is a user-assumed EONMesh extrusion, never measured wall thickness.
     """
+    if Path(directory).is_symlink(): raise FileExistsError(directory)
     root=Path(directory).resolve()
     if root.exists(): raise FileExistsError(root)
     if not np.isfinite(max_volume_mm3) or max_volume_mm3<=0: raise ValueError('positive volume target required')
@@ -77,7 +83,9 @@ def export_bundle(directory,surface,ports,*,max_volume_mm3=1.,tolerance_mm=1.,pr
         dump_json(stage/'spatial.json',{'coordinate_system':'LPS','units':'mm','geometry_coordinates':'physical'})
         dump_json(stage/'anatomy.json',{'ports':[{**g,**l} for g,l in zip(openings,labels)],'wall_thickness_source':'user_assumption' if wall_thickness_mm is not None else 'not_provided'})
         # Only structured nonidentifying operation records; do not copy input file paths or DICOM headers.
-        if provenance is not None and (not isinstance(provenance,list) or any(not isinstance(x,str) or x not in {'threshold','region_grow','level_set','marching_cubes','plane_clip','contour_loft','synthetic'} for x in provenance)): raise ValueError('provenance must use approved operation identifiers')
+        operations = {'threshold','region_grow','level_set','marching_cubes','plane_clip',
+                      'taubin_fixed_rims','contour_loft','synthetic'}
+        if provenance is not None and (not isinstance(provenance,list) or any(not isinstance(x,str) or x not in operations for x in provenance)): raise ValueError('provenance must use approved operation identifiers')
         dump_json(stage/'provenance.json',{'software':'EONMedImage','version':__version__,'operations':provenance or [],'privacy':'local research data; no claim of patient anonymization'})
         dump_json(stage/'quality.json',q); dump_json(stage/'eonmesh.json',cfg)
         manifest={'schema':'eonmedimage.medical-geometry-bundle','version':1,'files':{p.relative_to(stage).as_posix():digest(p) for p in sorted(stage.rglob('*')) if p.is_file()}}

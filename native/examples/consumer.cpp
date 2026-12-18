@@ -25,6 +25,18 @@ int main() {
     if (eonmed::skeleton_edges(line,{1,1,3}).size()!=2) return 8;
     std::array<std::uint8_t,9> section{0,0,0,0,1,0,0,0,0};
     if (eonmed::trace_boundary(section,3,3).size()!=5) return 9;
+    // Rotate the slice so columns go along +Y and rows along -X.
+    const size_t shape[]={3,2,1};
+    const double origin[]={0,0,0}, center[]={1,.5,0};
+    const double inverse[]={1,0,0,0,1,0,0,0,1}, basis[]={0,-1,0,1,0,0,0,0,1};
+    const uint64_t labels[]={0,1,2,UINT64_MAX,4,5};
+    double image[9];
+    uint8_t valid[9];
+    uint64_t overlay[9];
+    if(eonmed_mpr_f64(values.data(),values.size(),labels,6,shape,origin,inverse,
+                      center,basis,1,.5,image,valid,overlay,9)!=EON_OK) return 10;
+    if(!valid[4] || image[4]!=2.5 || overlay[4]!=UINT64_MAX ||
+       image[0]!=3 || image[8]!=2) return 11;
     double xyz[]={0,0,0,2,0,0,0,2,0}, area=0;
     int64_t faces[]={0,1,2};
     return eonmed_surface_area(xyz,9,faces,3,&area)==EON_OK && area==2 ? 0 : 5;

@@ -4,7 +4,12 @@ import numpy as np
 from skimage.measure import points_in_poly
 
 from ..backend import native
-from ..reconstruction import smooth_surface, Surface, _closed_vertex_links, clip_plane, to_vtk
+from ..reconstruction import smooth_surface, Surface, _closed_vertex_links, clip_plane
+
+
+CUT_AXES = {"+X": (1.,0.,0.), "-X": (-1.,0.,0.),
+            "+Y": (0.,1.,0.), "-Y": (0.,-1.,0.),
+            "+Z": (0.,0.,1.), "-Z": (0.,0.,-1.)}
 
 
 def terminals(report, inset_mm):
@@ -87,19 +92,34 @@ def _ears(loop,xy):
 
 
 class BranchPorts:
-    def __init__(self, editor, inset_mm, *, smoothing_cycles=0):
+    def __init__(self, editor, inset_mm, *, smoothing_cycles=0, cut_axes=None):
         if type(smoothing_cycles) is not int or not 0<=smoothing_cycles<=10:
             raise ValueError("Choose 0–10 smoothing cycles.")
         self.smoothing_cycles = smoothing_cycles
         self.report = editor.report
         self.inset = inset_mm
         self.ports = terminals(self.report,inset_mm)
+        if cut_axes is None:
+            cut_axes = {}
+        names = {p["name"] for p in self.ports}
+        if (not isinstance(cut_axes,dict) or not cut_axes.keys() <= names
+                or any(not isinstance(v,str) or v not in CUT_AXES for v in cut_axes.values())
+                or (cut_axes and len(names)!=len(self.ports))):
+            raise ValueError("Choose a signed LPS axis for each override using unique terminal names.")
+        self.cut_axes = cut_axes.copy()
         mesh = editor.mesh()
         if mesh.quality()["components"]!=1:
             raise ValueError("Isolate a single connected vessel label.")
         _closed_vertex_links(mesh)
         for port in self.ports:
             normal = np.array(port["outward_lps"])
+            if port["name"] in self.cut_axes:
+                axis = self.cut_axes[port["name"]]
+                chosen = np.array(CUT_AXES[axis])
+                if chosen @ normal <= 1e-8:
+                    raise ValueError(f'Cut axis at port {port["id"]} must point outward along the terminal.')
+                normal = chosen
+                port.update(cut_axis=axis, outward_lps=normal.tolist())
             origin = np.array(port["origin_lps_mm"])
             # Move off exact vertex ties, recording the actual plane used.
             distance = (mesh.points-origin) @ normal

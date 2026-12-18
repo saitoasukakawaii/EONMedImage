@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+from zipfile import BadZipFile
 from . import __version__
 from .io.volume import read_volume,write_volume
 from .io.dicom import list_series,read_series
@@ -35,6 +36,8 @@ def main(argv=None):
     a=sub.add_parser('surface'); a.add_argument('mask'); a.add_argument('output')
     a=sub.add_parser('paths'); a.add_argument('mask'); a.add_argument('output'); a.add_argument('--source',nargs=3,type=float,required=True); a.add_argument('--target',nargs=3,type=float,action='append',required=True)
     a=sub.add_parser('bundle'); a.add_argument('mask'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('branch-bundle', help='Export reviewed LPS branch seeds as an EONMesh medical bundle')
+    a.add_argument('labels'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('openings'); a.add_argument('mask'); a.add_argument('spec')
     a=sub.add_parser('check'); a.add_argument('directory')
     a=sub.add_parser('phantom'); a.add_argument('output'); a.add_argument('--taper',type=float,default=0.)
@@ -142,6 +145,10 @@ def main(argv=None):
         if c=='paths':
             paths=image_paths(read_volume(args.mask,'mask'),args.source,args.target)
             dump_json(args.output,{'coordinate_system':'LPS','units':'mm','paths':[{'points':x.points.tolist(),'radii_mm':x.radii.tolist()} for x in paths]}); return 0
+        if c=='branch-bundle':
+            from .exchange.branch_bundle import export_spec
+            ports=export_spec(args.labels,args.spec,args.output)
+            print(json.dumps(dict(ports=ports,units='mm'),indent=2,allow_nan=False)); return 0
         if c in ('bundle','openings'):
             spec=_json(args.spec); s=mask_to_surface(read_volume(args.mask,'mask'))
             for plane in spec['cuts']: s=clip_plane(s,plane['origin_mm'],plane['keep_normal'])
@@ -282,7 +289,7 @@ def main(argv=None):
             mask=np.load(base/spec['mask_npy'],allow_pickle=False)
             _,q=flow.sample_plane(f,spec['u_mm'],spec['v_mm'],mask); write_waveform(flow.times_s,q,args.output); return 0
         raise AssertionError(c)
-    except (ValueError,RuntimeError,OSError,KeyError,TypeError,ImportError,AttributeError) as exc:
+    except (ValueError,RuntimeError,OSError,KeyError,TypeError,ImportError,AttributeError,BadZipFile,EOFError) as exc:
         print(f'eonmedimage: {exc}',file=sys.stderr); return 2
 
 

@@ -184,6 +184,10 @@ Edit both lumina on the same path, inspect contact while dragging, and check bot
 
 Reconstruct terminal ports from an isolated label and its seeded tree. Inspect cuts, assign one inlet, choose caps and export labelled VTP. [Bifurcation tutorial and limits](docs/MEDIMG_IMAGING_10L_PORTS.md).
 
+## Reviewed branch geometry for EONMesh
+
+Use **Centerline branch editor → Reconstruct branch ports → EONMesh geometry** to review the opening IDs and boundary tags, download a fluid geometry bundle and replay the cuts locally. The CLI accepts `eonmedimage branch-bundle labels.npz reviewed.json new-bundle`. See the [synthetic Y branch walkthrough](docs/MEDIMG_BRANCH_HANDOFF.md) for explicit cut axes, meshing checks and known limitations of oblique caps.
+
 ## Optional C++20 acceleration and SDK
 
 The default installation continues to use the Python reference implementation. To opt in from a checkout, install `./native` alongside the main package and set `EONMEDIMAGE_BACKEND=cpp` before launch. See [MEDIMG-CPP-01–32 status, build and verification](docs/MEDIMG_CPP.md).
@@ -191,3 +195,5 @@ The default installation continues to use the Python reference implementation. T
 For reviewed skeleton endpoints, multi-target centerlines, physical label sections and contour propagation, see [the vascular walkthrough](docs/MEDIMG_CPP_VASCULAR.md). Rebuild the optional extension for API 3 when upgrading.
 
 [CPP-17–24 surface and SDK guide](docs/MEDIMG_CPP_SURFACES.md) covers fixed-rim wall smoothing, branch clipping, port closure, direct ITK image access and tagged VTP exchange.
+
+[CPP-25–28 host examples](docs/MEDIMG_CPP_HOSTS.md) reconstruct an oblique image plane with a validity mask and optional 64-bit labels through the installed C ABI, including a .NET 10 consumer and a Python reference comparison.

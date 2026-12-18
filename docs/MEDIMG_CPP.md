@@ -34,7 +34,7 @@ ctest --test-dir consumer -C Release --output-on-failure
 
 Use `find_package(EONMedImage CONFIG REQUIRED)` and link `EONMed::eonmed_core` for the header API or `EONMed::eonmed` for the shared library. See [the installed consumer](../native/examples/consumer.cpp) and [C declarations](../native/include/eonmed/sdk.h).
 
-C ABI version 1 exposes a batch sampler and indexed surface area. Pass aligned, disjoint, caller-owned buffers with element counts. XYZ volumes are contiguous with z fastest. The 3×4 row-major affine maps LPS millimetres to continuous voxel indices. The C sampler rejects out-of-domain batches without writing partial results. GUI reformation instead preserves validity masks and NaN padding. Mesh indices are signed 64-bit, zero-based triples. No exceptions or allocations cross the C boundary. The native library does not own Python arrays. Keep borrowed buffers stable throughout calls, including while the GIL is released.
+C ABI version 1 exposes a batch sampler, a [single-plane MPR sampler](MEDIMG_CPP_HOSTS.md) and indexed surface area. Pass aligned, disjoint, caller-owned buffers with element counts. XYZ volumes are contiguous with z fastest. The batch sampler uses a 3×4 row-major affine to map LPS millimetres to continuous voxel indices. It rejects out-of-domain batches without writing partial results. The plane sampler uses a separate origin and 3×3 inverse, returning a validity mask and NaN padding. Mesh indices are signed 64-bit, zero-based triples. No exceptions or allocations cross the C boundary. The native library does not own Python arrays. Keep borrowed buffers stable throughout calls, including while the GIL is released.
 
 ## Migration ledger
 
@@ -66,10 +66,10 @@ Each row defines the scope for this increment. Integration means a kernel is cal
 | 22 | Direct VTK tagged polydata bridge | Triangles only |
 | 23 | Native ITK MHA, NRRD and NIfTI scalar reader and writer | DICOM and Python IO stay on existing readers |
 | 24 | Versioned LPS/mm VTP with cross-language replay | Generic untagged files use existing importers |
-| 25 | Versioned C ABI with error codes | Additional operations |
-| 26 | Caller-owned sampling buffers for host clients | EONStudio integration pending |
-| 27 | Indexed area API and C++ consumer example | EONMesh integration pending |
-| 28 | Installed-package and pure C tests | Cross-repository compatibility suite pending |
+| 25 | ABI 1 with atomic batch, area and oblique MPR calls | Additional operations |
+| 26 | Caller-owned intensity, validity and uint64 overlay buffers with .NET 10 example | EONStudio UI integration pending |
+| 27 | Indexed area API and reviewed open-wall [EONMesh bundle](MEDIMG_BRANCH_HANDOFF.md) | In-process EONMesh linkage pending |
+| 28 | Installed C/C++ and .NET tests, Python MPR parity and EONMesh branch build | Broader platform and geometry coverage |
 | 29 | Same-input benchmark with result checks | Larger representative datasets |
 | 30 | Linux and Windows CI definitions | macOS qualification |
 | 31 | Native source wheel build and SDK install | Signed platform artifacts |

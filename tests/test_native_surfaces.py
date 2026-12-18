@@ -220,5 +220,23 @@ def test_workbench_smoothing_invalidates_cache(demo):
     next(b for b in at.button if b.label=="Build branch surface").click().run()
     assert not at.exception and not at.error
     assert at.session_state["branch_ports"][0].smoothing_cycles==1
+    review = next(c for c in at.checkbox if c.label.endswith("for EONMesh."))
+    review.check().run()
+    def mesh_downloads():
+        return [b.label for b in at.get("download_button") if b.label.startswith(
+            ("Download EONMesh", "Download branch replay"))]
+    assert not at.exception and not at.error
+    assert len(mesh_downloads()) == 2
+    next(s for s in at.selectbox if s.label=="Inlet port").select(2).run()
+    assert not mesh_downloads()
+    next(c for c in at.checkbox if c.label.endswith("for EONMesh.")).check().run()
+    assert len(mesh_downloads()) == 2
+    at.number_input(key="branch_max_volume").set_value(.5).run()
+    assert not mesh_downloads()
     at.number_input(key="branch_smoothing").set_value(0).run()
     assert "branch_ports" not in at.session_state
+    next(b for b in at.button if b.label=="Build branch surface").click().run()
+    at.checkbox(key="branch_axes").check().run()
+    assert "branch_ports" in at.session_state
+    next(s for s in at.selectbox if s.label.startswith("Outward normal")).select("-Z").run()
+    assert "branch_ports" not in at.session_state and not mesh_downloads()

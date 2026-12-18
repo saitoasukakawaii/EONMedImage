@@ -1,8 +1,9 @@
 """Inspect source and leaf openings, then choose which ones to close."""
 from uuid import uuid4
 
-from .vascular.branch_ports import BranchPorts
+from .vascular.branch_ports import BranchPorts, CUT_AXES, terminals
 from .io.branch_exchange import package
+from .exchange.branch_bundle import downloads, port_map
 
 
 def scene(branch,selected,inlet):
@@ -31,19 +32,34 @@ def scene(branch,selected,inlet):
 def render(st,editor):
     st.caption("Source suggests the inlet. Only terminal targets suggest outlets. Check the geometry "
                "and roles manually. A plane cuts the entire mask. Use an isolated vessel tree.")
-    inset = st.number_input("Terminal inset along grid path (mm)",min_value=.1,value=6.,step=.5)
+    inset = st.number_input("Terminal inset along grid path (mm)",min_value=.1,value=6.,step=.25)
     cycles = st.number_input("Wall smoothing cycles (0 disables)",min_value=0,max_value=10,
                              value=0,step=1,key="branch_smoothing")
     key = "branch_ports"
+    axes = {}
+    if st.checkbox("Choose LPS cut axes",key="branch_axes"):
+        st.caption("Override individual outward normals only after checking the seed and cut. "
+                   "+X is left, +Y is posterior and +Z is superior in LPS.")
+        try:
+            ports = terminals(editor.report,inset)
+        except ValueError as exc:
+            st.session_state.pop(key,None)
+            st.warning(str(exc))
+            return
+        for p in ports:
+            axis = st.selectbox(f'Outward normal · {p["name"]}',["Path chord",*CUT_AXES],
+                                key=f'axis_{editor.revision}_{p["id"]}')
+            if axis != "Path chord":
+                axes[p["name"]] = axis
     cache = st.session_state.get(key)
     if cache is not None and (cache[0].report is not editor.report or cache[0].inset!=inset
-                              or cache[0].smoothing_cycles!=cycles):
+                              or cache[0].smoothing_cycles!=cycles or cache[0].cut_axes!=axes):
         st.session_state.pop(key)
         cache = None
     if st.button("Build branch surface"):
         st.session_state.pop(key,None)
         try:
-            cache = (BranchPorts(editor,inset,smoothing_cycles=cycles),uuid4().hex)
+            cache = (BranchPorts(editor,inset,smoothing_cycles=cycles,cut_axes=axes),uuid4().hex)
         except ImportError:
             st.error("Install eonmedimage[geometry] for port reconstruction.")
             return
@@ -64,6 +80,7 @@ def render(st,editor):
     st.plotly_chart(scene(branch,selected,inlet),key="branch_ports_plot")
     st.dataframe([{"Port":labels[p["id"]],"Role":"Inlet" if p["id"]==inlet else "Outlet",
                    "State":"Capped" if p["id"] in selected else "Open",
+                   "Outward LPS":", ".join(f"{v:.4f}" for v in p["outward_lps"]),
                    "Area (mm²)":p["area_mm2"],"Perimeter (mm)":p["perimeter_mm"]}
                   for p in branch.ports],hide_index=True)
     mesh,_ = branch.surface(selected)
@@ -76,6 +93,36 @@ def render(st,editor):
             data = package(branch,selected,inlet)
         except (RuntimeError,ValueError,ImportError) as exc:
             st.error(f"VTP export stopped. {exc}")
+        else:
+            st.download_button("Download branch surface ZIP",data,"branch-ports.zip",
+                               "application/zip",key="ports_zip_"+review)
+
+    st.subheader("EONMesh geometry")
+    st.caption("All terminal openings stay open in the exported wall, regardless of preview caps. "
+               "EONMesh closes and tags the openings during meshing. This export is for fluid only.")
+    if any(sum(abs(v)>1e-8 for v in p["outward_lps"])>1 for p in branch.ports):
+        st.warning("Oblique openings can produce nearly flat tetrahedra during downstream capping. "
+                   "Run medical-build and check the mesh. If needed, review an alternative inset "
+                   "or choose a suitable LPS cut axis.")
+    try:
+        rows = port_map(branch, inlet)
+    except ValueError as exc:
+        st.warning(str(exc))
+        return
+    st.dataframe([{"Port":labels[r["branch_id"]], "Opening ID":r["id"],
+                   "Role":"Inlet" if r["tag"]==1 else "Outlet", "Boundary tag":r["tag"]}
+                  for r in rows],hide_index=True)
+    volume = st.number_input("Maximum tetrahedron volume (mm³)",min_value=0.000001,
+                             value=1.,step=.1,format="%.6f",key="branch_max_volume")
+    identity = f"{token}_{inlet}_{volume}"
+    if st.checkbox("I reviewed the open wall, inlet and outlet tags for EONMesh.",
+                   key="mesh_review_"+identity):
+        try:
+            archive,spec = downloads(branch,inlet,volume)
+        except (ValueError,RuntimeError,OSError) as exc:
+            st.error(f"EONMesh export stopped. {exc}")
             return
-        st.download_button("Download branch surface ZIP",data,"branch-ports.zip",
-                           "application/zip",key="ports_zip_"+review)
+        st.download_button("Download EONMesh geometry ZIP",archive,"branch-geometry.zip",
+                           "application/zip",key="mesh_zip_"+identity)
+        st.download_button("Download branch replay JSON",spec,"branch-replay.json",
+                           "application/json",key="mesh_replay_"+identity)
