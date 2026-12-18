@@ -48,7 +48,10 @@ def crop(volume, start, stop):
 
 
 def vesselness(volume, sigmas_mm=(1.,2.), bright=True):
-    """Hessian Frangi response on an isotropic physical grid."""
+    """Hessian Frangi response on an isotropic physical grid.
+
+    For anisotropic data and a winning scale map, use vessel_enhancement.enhance.
+    """
     from skimage.filters import frangi
     s=volume.spatial.spacing
     if volume.kind!='intensity' or not np.allclose(s,s[0],rtol=1e-6):

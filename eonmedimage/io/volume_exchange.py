@@ -146,6 +146,12 @@ def _read(path,fmt,kind):
 def check_roundtrip(source,restored,*,max_geometry_error_mm,allow_bool_uint8=False):
     """Strict exact scalar equality and physical corner/basis consistency."""
     _check_volume(source); _check_volume(restored)
+    return compare_volumes(source, restored, max_geometry_error_mm=max_geometry_error_mm,
+                           allow_bool_uint8=allow_bool_uint8)
+
+
+def compare_volumes(source, restored, *, max_geometry_error_mm, allow_bool_uint8=False):
+    """Compare two already loaded volumes. Callers enforce their own voxel budgets."""
     tol=_tolerance(max_geometry_error_mm)
     if source.shape!=restored.shape or source.kind!=restored.kind:
         raise ValueError("round-trip shape or semantic kind changed")

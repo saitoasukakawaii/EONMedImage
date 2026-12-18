@@ -26,6 +26,8 @@ def main(argv=None):
     a=sub.add_parser('inspect'); a.add_argument('input')
     a=sub.add_parser('resample'); a.add_argument('input'); a.add_argument('output'); a.add_argument('--spacing',nargs=3,type=float,required=True); a.add_argument('--kind',choices=['intensity','mask','label'],default='intensity'); a.add_argument('--sigma-mm',type=float)
     a=sub.add_parser('segment'); a.add_argument('input'); a.add_argument('output'); a.add_argument('--low',type=float,required=True); a.add_argument('--high',type=float,required=True); a.add_argument('--seed',nargs=3,type=float,action='append')
+    a=sub.add_parser('vessel-enhance', help='Enhance bright or dark tubes and export a source-grid candidate mask')
+    a.add_argument('spec'); a.add_argument('output')
     for name in ('surface-export','surface-verify'):
         a=sub.add_parser(name)
         a.add_argument('source')
@@ -88,6 +90,11 @@ def main(argv=None):
     args=p.parse_args(argv)
     try:
         c=args.command
+        if c == 'vessel-enhance':
+            from .vessel_enhancement_io import run_spec
+            report = run_spec(args.spec, args.output)
+            keys = ('status', 'polarity', 'peak_response', 'candidate_voxels', 'candidate_volume_mm3')
+            print(json.dumps({k: report[k] for k in keys}, allow_nan=False)); return 0
         if c=='label-edit-verify':
             from .label_editor import verify_files
             print(json.dumps(verify_files(args.source,args.proposal),indent=2,allow_nan=False)); return 0
