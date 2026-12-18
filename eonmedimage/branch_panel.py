@@ -35,6 +35,9 @@ def render(st,editor):
     inset = st.number_input("Terminal inset along grid path (mm)",min_value=.1,value=6.,step=.25)
     cycles = st.number_input("Wall smoothing cycles (0 disables)",min_value=0,max_value=10,
                              value=0,step=1,key="branch_smoothing")
+    exact = st.checkbox("Keep exact cut planes",key="branch_exact_cuts",
+                        help="Keep the requested inset even when a plane passes through a surface "
+                             "vertex. Review the resulting rims before export.")
     key = "branch_ports"
     axes = {}
     if st.checkbox("Choose LPS cut axes",key="branch_axes"):
@@ -53,13 +56,15 @@ def render(st,editor):
                 axes[p["name"]] = axis
     cache = st.session_state.get(key)
     if cache is not None and (cache[0].report is not editor.report or cache[0].inset!=inset
-                              or cache[0].smoothing_cycles!=cycles or cache[0].cut_axes!=axes):
+                              or cache[0].smoothing_cycles!=cycles or cache[0].cut_axes!=axes
+                              or cache[0].exact_cuts!=exact):
         st.session_state.pop(key)
         cache = None
     if st.button("Build branch surface"):
         st.session_state.pop(key,None)
         try:
-            cache = (BranchPorts(editor,inset,smoothing_cycles=cycles,cut_axes=axes),uuid4().hex)
+            cache = (BranchPorts(editor,inset,smoothing_cycles=cycles,cut_axes=axes,
+                                 exact_cuts=exact),uuid4().hex)
         except ImportError:
             st.error("Install eonmedimage[geometry] for port reconstruction.")
             return
@@ -98,23 +103,35 @@ def render(st,editor):
                                "application/zip",key="ports_zip_"+review)
 
     st.subheader("EONMesh geometry")
-    st.caption("All terminal openings stay open in the exported wall, regardless of preview caps. "
-               "EONMesh closes and tags the openings during meshing. This export is for fluid only.")
-    if any(sum(abs(v)>1e-8 for v in p["outward_lps"])>1 for p in branch.ports):
-        st.warning("Oblique openings can produce nearly flat tetrahedra during downstream capping. "
-                   "Run medical-build and check the mesh. If needed, review an alternative inset "
-                   "or choose a suitable LPS cut axis.")
+    mode = st.radio("EONMesh export",["Open wall","Closed VTP"],horizontal=True,
+                    key="branch_mesh_type")
+    if mode=="Closed VTP":
+        st.caption("All ports receive triangulated caps and boundary tags. Preview cap selection "
+                   "has no effect. The recipe maps wall ModelFaceID 0 to tag 3. "
+                   "VTK is required. The ZIP includes replay.json. After extraction "
+                   "run `eonmesh build eonmesh.json -o mesh` and `eonmesh check mesh`.")
+    else:
+        st.caption("All terminal openings stay open in the exported wall, regardless of preview caps. "
+                   "EONMesh closes and tags the openings during meshing. This export is for fluid only.")
+        if any(sum(abs(v)>1e-8 for v in p["outward_lps"])>1 for p in branch.ports):
+            st.warning("Oblique openings can produce nearly flat tetrahedra during downstream capping. "
+                       "Run medical-build and check the mesh. If needed, review an alternative inset "
+                       "or choose a suitable LPS cut axis.")
     try:
         rows = port_map(branch, inlet)
     except ValueError as exc:
         st.warning(str(exc))
         return
-    st.dataframe([{"Port":labels[r["branch_id"]], "Opening ID":r["id"],
+    id_label,id_field = ("ModelFaceID","branch_id") if mode=="Closed VTP" else ("Opening ID","id")
+    st.dataframe([{"Port":labels[r["branch_id"]], id_label:r[id_field],
                    "Role":"Inlet" if r["tag"]==1 else "Outlet", "Boundary tag":r["tag"]}
                   for r in rows],hide_index=True)
     volume = st.number_input("Maximum tetrahedron volume (mm³)",min_value=0.000001,
                              value=1.,step=.1,format="%.6f",key="branch_max_volume")
     identity = f"{token}_{inlet}_{volume}"
+    if mode=="Closed VTP":
+        _closed_export(st,branch,inlet,volume,identity)
+        return
     if st.checkbox("I reviewed the open wall, inlet and outlet tags for EONMesh.",
                    key="mesh_review_"+identity):
         try:
@@ -126,3 +143,29 @@ def render(st,editor):
                            "application/zip",key="mesh_zip_"+identity)
         st.download_button("Download branch replay JSON",spec,"branch-replay.json",
                            "application/json",key="mesh_replay_"+identity)
+
+
+def _closed_export(st,branch,inlet,volume,identity):
+    spacing = st.number_input("Cap point spacing (mm)",min_value=.001,value=.7,step=.1,
+                              format="%.3f",key="branch_cap_spacing")
+    repair = st.checkbox("Request interior Tet4 repair in EONMesh",value=True,
+                         key="branch_cap_repair",
+                         help="EONMesh can relocate interior mesh vertices while keeping the "
+                              "reviewed boundary fixed.")
+    identity = f"{identity}_{spacing}_{repair}"
+    if not st.checkbox("I reviewed all cuts, boundary tags and closed VTP settings for EONMesh.",
+                       key="capped_review_"+identity):
+        return
+    try:
+        from .exchange.capped_branch import capped_download
+        archive,report = capped_download(branch,inlet,volume,spacing,repair)
+    except (ValueError,RuntimeError,OSError,ImportError) as exc:
+        st.error(f"Closed VTP export stopped. {exc}")
+        return
+    st.caption("Cap triangle quality before volume meshing. Check Tet4 quality in EONMesh.")
+    st.dataframe([{"Port":p["name"],"Boundary tag":p["tag"],"Area (mm²)":p["area_mm2"],
+                   "Triangles":p["triangles"],"Added points":p["added_points"],
+                   "Minimum mean ratio":p["minimum_mean_ratio"]} for p in report["ports"]],
+                 hide_index=True)
+    st.download_button("Download EONMesh closed VTP ZIP",archive,"branch-closed-vtp.zip",
+                       "application/zip",key="capped_zip_"+identity)

@@ -17,7 +17,7 @@ def package(branch, selected, inlet):
     files = {"branches.vtp":vtp,"centerlines.json":tree}
     manifest = dict(schema="eonmedimage.branch-ports.v1",clinical_validation=False,
                     coordinate_system="LPS",units="mm",source_sha256=branch.report["source_sha256"],
-                    requested_inset_mm=branch.inset,wall_face_id=0,ports=ports,
+                    requested_inset_mm=branch.inset,exact_cuts=branch.exact_cuts,wall_face_id=0,ports=ports,
                     quality=mesh.quality(),sha256={k:hashlib.sha256(v).hexdigest() for k,v in files.items()})
     if branch.smoothing_cycles:
         manifest["smoothing"] = dict(method="taubin_fixed_rims",cycles=branch.smoothing_cycles,

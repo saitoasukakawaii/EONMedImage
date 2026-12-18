@@ -240,3 +240,50 @@ def test_workbench_smoothing_invalidates_cache(demo):
     assert "branch_ports" in at.session_state
     next(s for s in at.selectbox if s.label.startswith("Outward normal")).select("-Z").run()
     assert "branch_ports" not in at.session_state and not mesh_downloads()
+
+
+def test_workbench_closed_vtp_review(demo):
+    pytest.importorskip("plotly")
+    pytest.importorskip("vtkmodules.vtkIOXML")
+    app = pytest.importorskip("streamlit.testing.v1")
+    editor = PathEditor(read_volume(demo,"label"),1)
+    editor.set_source([0,0,5])
+    editor.set_target("Left",[-22,0,53])
+    editor.set_target("Right",[22,0,53])
+    editor.extract()
+    at = app.AppTest.from_string(
+        "import streamlit as st\nfrom eonmedimage.branch_panel import render\n"
+        "render(st,st.session_state['editor'])",default_timeout=30)
+    at.session_state["editor"] = editor
+    at.run()
+    at.button[0].click().run()
+    assert at.radio(key="branch_mesh_type").value=="Open wall"
+    assert not at.session_state["branch_ports"][0].exact_cuts
+    at.checkbox(key="branch_exact_cuts").check().run()
+    assert "branch_ports" not in at.session_state and not at.radio
+    at.button[0].click().run()
+    assert not at.exception and not at.error
+    assert at.session_state["branch_ports"][0].exact_cuts
+    at.radio(key="branch_mesh_type").set_value("Closed VTP").run()
+    mapping = at.dataframe[-1].value.set_index("ModelFaceID")["Boundary tag"].to_dict()
+    assert mapping=={1:1,2:100,3:101}
+    assert at.number_input(key="branch_cap_spacing").value==.7
+    assert at.checkbox(key="branch_cap_repair").value
+    assert not at.get("download_button")
+
+    def approve():
+        next(c for c in at.checkbox if c.label.endswith("for EONMesh.")).check().run()
+        assert not at.exception and not at.error
+        assert [b.label for b in at.get("download_button")]==["Download EONMesh closed VTP ZIP"]
+        assert set(at.dataframe[-1].value["Boundary tag"])=={1,100,101}
+
+    at.multiselect[0].set_value([]).run()
+    approve()
+    at.checkbox(key="branch_cap_repair").uncheck().run()
+    assert not at.get("download_button")
+    approve()
+    at.number_input(key="branch_cap_spacing").set_value(.8).run()
+    assert not at.get("download_button")
+    assert not next(c for c in at.checkbox if c.label.endswith("for EONMesh.")).value
+    at.radio(key="branch_mesh_type").set_value("Open wall").run()
+    assert not at.get("download_button") and not at.exception

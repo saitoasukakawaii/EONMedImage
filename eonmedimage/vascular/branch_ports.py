@@ -92,9 +92,12 @@ def _ears(loop,xy):
 
 
 class BranchPorts:
-    def __init__(self, editor, inset_mm, *, smoothing_cycles=0, cut_axes=None):
+    def __init__(self, editor, inset_mm, *, smoothing_cycles=0, cut_axes=None, exact_cuts=False):
         if type(smoothing_cycles) is not int or not 0<=smoothing_cycles<=10:
             raise ValueError("Choose 0–10 smoothing cycles.")
+        if type(exact_cuts) is not bool:
+            raise ValueError("exact_cuts must be a boolean.")
+        self.exact_cuts = exact_cuts
         self.smoothing_cycles = smoothing_cycles
         self.report = editor.report
         self.inset = inset_mm
@@ -121,9 +124,9 @@ class BranchPorts:
                 normal = chosen
                 port.update(cut_axis=axis, outward_lps=normal.tolist())
             origin = np.array(port["origin_lps_mm"])
-            # Move off exact vertex ties, recording the actual plane used.
+            # Preserve the original offset policy unless the user requests exact planes.
             distance = (mesh.points-origin) @ normal
-            if np.min(np.abs(distance))<1e-5:
+            if not exact_cuts and np.min(np.abs(distance))<1e-5:
                 origin = origin+normal*min(.01*float(editor.mask.spatial.spacing.min()),.01*inset_mm)
             port["origin_lps_mm"] = origin.tolist()
             for node in self.report["nodes"]:

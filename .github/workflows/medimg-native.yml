@@ -1,9 +1,9 @@
 name: MEDIMG native parity
 on:
   push:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_bundle.py', 'examples/branch_bundle.json', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_bundle.py', 'tests/test_capped*.py', 'examples/branch_*.json', '.github/workflows/medimg-native.yml']
   pull_request:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_bundle.py', 'examples/branch_bundle.json', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_bundle.py', 'tests/test_capped*.py', 'examples/branch_*.json', '.github/workflows/medimg-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,10 +50,12 @@ jobs:
       - name: Verify branch openings, generate Tet4 and check boundary tags
         if: runner.os == 'Linux'
         run: |
-          python -m pip install "./upstream-eonmesh[surface]" ".[gui]"
-          EONMEDIMAGE_BACKEND=cpp python -m pytest -q tests/test_native_surfaces.py::test_workbench_smoothing_invalidates_cache
-          EONMEDIMAGE_BACKEND=python python -m pytest -q tests/test_branch_bundle.py
-          EONMEDIMAGE_BACKEND=cpp python -m pytest -q tests/test_branch_bundle.py
+          python -m pip install "./upstream-eonmesh[vtp]" ".[gui]"
+          for backend in python cpp; do
+            export EONMEDIMAGE_BACKEND=$backend
+            python -m pytest -q tests/test_native_surfaces.py -k workbench
+            python -m pytest -q tests/test_branch_bundle.py tests/test_capped*.py
+          done
         env:
           EONMESH_BRANCH: '1'
   native-bridges:

@@ -38,6 +38,10 @@ def main(argv=None):
     a=sub.add_parser('bundle'); a.add_argument('mask'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('branch-bundle', help='Export reviewed LPS branch seeds as an EONMesh medical bundle')
     a.add_argument('labels'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('branch-capped', help='Export closed VTP with refined caps and an EONMesh recipe')
+    a.add_argument('labels'); a.add_argument('spec'); a.add_argument('output')
+    a=sub.add_parser('branch-capped-verify', help='Replay a closed branch from the source label volume')
+    a.add_argument('labels'); a.add_argument('directory')
     a=sub.add_parser('openings'); a.add_argument('mask'); a.add_argument('spec')
     a=sub.add_parser('check'); a.add_argument('directory')
     a=sub.add_parser('phantom'); a.add_argument('output'); a.add_argument('--taper',type=float,default=0.)
@@ -149,6 +153,11 @@ def main(argv=None):
             from .exchange.branch_bundle import export_spec
             ports=export_spec(args.labels,args.spec,args.output)
             print(json.dumps(dict(ports=ports,units='mm'),indent=2,allow_nan=False)); return 0
+        if c in ('branch-capped','branch-capped-verify'):
+            from .exchange.capped_branch import export_capped, verify_capped
+            report=(export_capped(args.labels,args.spec,args.output) if c=='branch-capped'
+                    else verify_capped(args.labels,args.directory))
+            print(json.dumps(report,indent=2,allow_nan=False)); return 0
         if c in ('bundle','openings'):
             spec=_json(args.spec); s=mask_to_surface(read_volume(args.mask,'mask'))
             for plane in spec['cuts']: s=clip_plane(s,plane['origin_mm'],plane['keep_normal'])

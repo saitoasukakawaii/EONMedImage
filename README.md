@@ -188,6 +188,8 @@ Reconstruct terminal ports from an isolated label and its seeded tree. Inspect c
 
 Use **Centerline branch editor → Reconstruct branch ports → EONMesh geometry** to review the opening IDs and boundary tags, download a fluid geometry bundle and replay the cuts locally. The CLI accepts `eonmedimage branch-bundle labels.npz reviewed.json new-bundle`. See the [synthetic Y branch walkthrough](docs/MEDIMG_BRANCH_HANDOFF.md) for explicit cut axes, meshing checks and known limitations of oblique caps.
 
+For oblique ports, select **Keep exact cut planes** and **Closed VTP**. The [pre-capped example](docs/MEDIMG_CAPPED_BRANCH.md) keeps the original 6 mm path-based planes, adds interior cap points and maps the surface IDs to physical boundary tags. Use `eonmedimage branch-capped` to export and `branch-capped-verify` to reproduce the geometry and recipe from the local label volume.
+
 ## Optional C++20 acceleration and SDK
 
 The default installation continues to use the Python reference implementation. To opt in from a checkout, install `./native` alongside the main package and set `EONMEDIMAGE_BACKEND=cpp` before launch. See [MEDIMG-CPP-01–32 status, build and verification](docs/MEDIMG_CPP.md).

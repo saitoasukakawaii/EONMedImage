@@ -1,0 +1,18 @@
+{
+  "coordinate_system": "LPS",
+  "units": "mm",
+  "reviewed": true,
+  "label": 1,
+  "source_lps_mm": [0, 0, 5],
+  "targets": [
+    {"name": "Left", "point_lps_mm": [-22, 0, 53]},
+    {"name": "Right", "point_lps_mm": [22, 0, 53]}
+  ],
+  "inlet": "Source",
+  "inset_mm": 6.0,
+  "exact_cuts": true,
+  "smoothing_cycles": 0,
+  "max_volume_mm3": 1.0,
+  "cap_spacing_mm": 0.7,
+  "repair": true
+}

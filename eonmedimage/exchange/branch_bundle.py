@@ -72,6 +72,11 @@ def downloads(branch, inlet, max_volume_mm3):
             for path in sorted(root.rglob("*")):
                 if path.is_file():
                     archive.write(path, path.relative_to(root).as_posix())
+    spec = replay_spec(branch, inlet, max_volume_mm3)
+    return stream.getvalue(), json.dumps(spec, indent=2, allow_nan=False)
+
+
+def replay_spec(branch, inlet, max_volume_mm3, *, cap_spacing_mm=None, repair=False):
     report = branch.report
     source, = [n for n in report["nodes"] if n["is_source"]]
     name, = [p["name"] for p in branch.ports if p["id"] == inlet]
@@ -81,10 +86,12 @@ def downloads(branch, inlet, max_volume_mm3):
                          for p in report["paths"]],
                 inset_mm=branch.inset, smoothing_cycles=branch.smoothing_cycles,
                 inlet=name, max_volume_mm3=max_volume_mm3, cut_axes=branch.cut_axes,
-                backend=backend_name,
+                exact_cuts=branch.exact_cuts, backend=backend_name,
                 source_sha256=report["source_sha256"], wall_sha256=_wall_hash(branch))
+    if cap_spacing_mm is not None:
+        spec.update(cap_spacing_mm=cap_spacing_mm, repair=repair)
     spec["review_sha256"] = _review_hash(spec)
-    return stream.getvalue(), json.dumps(spec, indent=2, allow_nan=False)
+    return spec
 
 
 def _unique(items):
@@ -111,13 +118,15 @@ def _point(value):
     return value
 
 
-def export_spec(labels, spec_path, directory):
-    """Build from explicitly reviewed seeds, optionally replaying a workbench export."""
+def build_from_spec(labels, spec_path, *, capped=False):
+    """Reconstruct a reviewed wall for either branch export, with optional replay checks."""
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"), object_pairs_hook=_unique)
     required = {"coordinate_system", "units", "reviewed", "label", "source_lps_mm",
                 "targets", "inset_mm", "smoothing_cycles", "inlet", "max_volume_mm3"}
     replay = {"source_sha256", "wall_sha256", "backend", "review_sha256"}
-    if (not isinstance(spec, dict) or set(spec) - {"cut_axes"} not in (required, required | replay)
+    if capped:
+        required.update({"cap_spacing_mm", "repair"})
+    if (not isinstance(spec, dict) or set(spec) - {"cut_axes", "exact_cuts"} not in (required, required | replay)
             or spec["reviewed"] is not True or (spec["coordinate_system"], spec["units"]) != ("LPS", "mm")):
         raise ValueError("Expected a reviewed LPS/mm branch specification.")
     if "review_sha256" in spec:
@@ -130,6 +139,8 @@ def export_spec(labels, spec_path, directory):
         raise ValueError("cut_axes must map terminal names to signed LPS axes.")
     if not _positive(spec["inset_mm"]) or not _positive(spec["max_volume_mm3"]):
         raise ValueError("Choose positive inset_mm and max_volume_mm3.")
+    if capped and (not _positive(spec["cap_spacing_mm"]) or type(spec["repair"]) is not bool):
+        raise ValueError("Choose positive cap_spacing_mm and boolean repair.")
     if not isinstance(spec["targets"], list) or not 1 <= len(spec["targets"]) <= 32:
         raise ValueError("Specify 1–32 named targets.")
     editor = PathEditor(read_volume(labels, "label"), spec["label"])
@@ -144,11 +155,17 @@ def export_spec(labels, spec_path, directory):
         editor.set_target(t["name"], _point(t["point_lps_mm"]))
     editor.extract()
     branch = BranchPorts(editor, spec["inset_mm"], smoothing_cycles=spec["smoothing_cycles"],
-                         cut_axes=spec.get("cut_axes"))
+                         cut_axes=spec.get("cut_axes"), exact_cuts=spec.get("exact_cuts", False))
     if "wall_sha256" in spec and spec["wall_sha256"] != _wall_hash(branch):
         raise ValueError("Reconstructed wall differs. Check the backend and review the cuts again.")
     matches = [p["id"] for p in branch.ports if p["name"] == spec["inlet"]]
     if len(matches) != 1:
         raise ValueError("Inlet must name exactly one terminal port.")
-    export_branch(directory, branch, matches[0], max_volume_mm3=spec["max_volume_mm3"])
-    return port_map(branch, matches[0])
+    return branch, matches[0], spec
+
+
+def export_spec(labels, spec_path, directory):
+    """Build from explicitly reviewed seeds, optionally replaying a workbench export."""
+    branch, inlet, spec = build_from_spec(labels, spec_path)
+    export_branch(directory, branch, inlet, max_volume_mm3=spec["max_volume_mm3"])
+    return port_map(branch, inlet)
