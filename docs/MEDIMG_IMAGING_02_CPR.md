@@ -3,6 +3,9 @@
 Research-only centerline-guided intensity and label resampling. No solver,
 mesh generation, segmentation inference or diagnostic interpretation.
 
+For a projection across the local vessel frame, see
+[thick-slab image review](MEDIMG_IMAGING_11_SLAB.md).
+
 ## Local workflow
 
 Use an intensity volume supported by the existing volume reader, and a
@@ -51,8 +54,8 @@ Intensity uses trilinear interpolation on the source voxel-center
 support; out-of-support samples are NaN and have a separate false validity
 mask. Labels use nearest voxel lookup without converting integer IDs
 to floating point. Invalid label samples are zero placeholders, not
-anatomical background. Near exact half-voxel ties, floating-point
-roundoff can affect the chosen nearest label.
+anatomical background. Inverse-affine roundoff at half-voxel ties is
+snapped toward the higher voxel index, matching the MPR label sampler.
 
 The NPZ contains intensity, valid, optional overlay, angle and offset
 axes, arc length, LPS origins and frame vectors, original vertex

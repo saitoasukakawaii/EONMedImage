@@ -25,6 +25,7 @@ class UI:
     def json(self,value): self.details.append(value)
     def error(self,message): self.errors.append(message)
     def selectbox(self,name,options,format_func): return options[0]
+    def radio(self,name,options,**kwargs): return options[0]
     def slider(self,name,lo,hi,value,key): return value
 
 

@@ -91,14 +91,14 @@ def main(argv=None):
         if c=='label-edit-verify':
             from .label_editor import verify_files
             print(json.dumps(verify_files(args.source,args.proposal),indent=2,allow_nan=False)); return 0
-        if c=='mpr':
-            from .mpr import reformat_spec
+        if c in ('mpr', 'cpr'):
+            if c == 'mpr':
+                from .mpr import reformat_spec
+            else:
+                from .vascular.cpr import reformat_spec
             meta=reformat_spec(args.spec,args.output)
-            print(json.dumps({'shape':meta['shape'],'valid_pixels':meta['valid_pixels']})); return 0
-        if c=='cpr':
-            from .vascular.cpr import reformat_spec
-            meta=reformat_spec(args.spec,args.output)
-            print(json.dumps({'shape':meta['shape'],'valid_pixels':meta['valid_pixels']})); return 0
+            keys = ('shape', 'valid_pixels', 'projection', 'slab_thickness_mm', 'slab_step_mm', 'sample_count')
+            print(json.dumps({k: meta[k] for k in keys if k in meta})); return 0
         if c in ('dicom-seg', 'dicom-seg-verify'):
             from .io.dicom_seg import exchange
             report=exchange(args.spec, args.output, verify_only=c=='dicom-seg-verify')

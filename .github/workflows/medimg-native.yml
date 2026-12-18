@@ -1,9 +1,9 @@
 name: MEDIMG native parity
 on:
   push:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_*slab*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', 'examples/slab_demo.py', '.github/workflows/medimg-native.yml']
   pull_request:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_*slab*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', 'examples/slab_demo.py', '.github/workflows/medimg-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,6 +40,15 @@ jobs:
       - run: python -m pytest -q -rs
         env:
           EONMEDIMAGE_BACKEND: cpp
+      - name: Exercise thick-slab MPR and CPR on synthetic images
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install ".[gui]"
+          for backend in python cpp; do
+            export EONMEDIMAGE_BACKEND=$backend
+            python examples/slab_demo.py "output/slab-$backend"
+            python -m pytest -q tests/test_mpr_slab_panel.py
+          done
       - uses: actions/checkout@v4
         if: runner.os == 'Linux'
         with:
@@ -50,7 +59,7 @@ jobs:
       - name: Verify branch openings, generate Tet4 and check boundary tags
         if: runner.os == 'Linux'
         run: |
-          python -m pip install "./upstream-eonmesh[vtp]" ".[gui]"
+          python -m pip install "./upstream-eonmesh[vtp]"
           for backend in python cpp; do
             export EONMEDIMAGE_BACKEND=$backend
             python -m pytest -q tests/test_native_surfaces.py -k workbench

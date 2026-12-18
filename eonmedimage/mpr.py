@@ -8,6 +8,7 @@ from .backend import native
 from scipy.ndimage import map_coordinates
 from scipy.spatial.transform import Rotation
 
+from . import slab
 from .core.image import ImageVolume
 from .io.volume import read_volume
 
@@ -49,24 +50,17 @@ def _basis(basis):
     return b
 
 
-def _nearest_label_indices(coords, hi, tol):
-    # A rotated world-to-index transform can land on either side of an exact
-    # half voxel. Snap only the tie band and leave linear intensities alone.
-    fraction, base = np.modf(coords)
-    fraction[np.abs(fraction - .5) <= min(tol, 1e-8)] = .5
-    nearest = base.astype(np.intp)
-    nearest += fraction >= .5
-    return np.minimum(nearest, hi, out=nearest)
-
-
 def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
-             basis_lps=np.eye(3), mode="orthogonal", overlay=None):
+             basis_lps=np.eye(3), mode="orthogonal", overlay=None,
+             projection="single", slab_thickness_mm=None, slab_step_mm=None):
     """Return [view,row,column] arrays and explicit pixel-to-LPS affines.
 
     Basis columns are physical unit vectors. Each view has square pixels.
     Affines take (column, row, signed normal offset in mm, 1).
     The shared center is the middle pixel in every view. The sampler is
     defined on the closed voxel-center box, not the half-voxel outer extent.
+    For mip, minip and mean specify full slab thickness and maximum step
+    in mm. Each view projects along its own signed normal.
     """
     if not isinstance(image, ImageVolume) or image.kind != "intensity":
         raise ValueError("intensity ImageVolume required")
@@ -94,6 +88,7 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
     shape = (len(axes), side, side)
     if math.prod(shape) > MAX_PIXELS:
         raise ValueError("MPR pixel budget exceeded")
+    depths = slab.depth_grid(projection, slab_thickness_mm, slab_step_mm, math.prod(shape))
     off = np.arange(-n, n+1, dtype=float)*step
     if not np.isfinite(off).all():
         raise ValueError("nonfinite MPR offset")
@@ -105,6 +100,18 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
               "offset_mm": off, "view_names": np.asarray(names)}
     if overlay is not None:
         result["overlay"] = np.zeros(shape, dtype=overlay.data.dtype)
+    for i, (u, v, normal) in enumerate(axes):
+        affine[i,:3,:3] = np.column_stack((u*step, v*step, normal))
+        affine[i,:3,3] = center+off[0]*(u+v)
+    if not np.isfinite(affine).all():
+        raise ValueError("nonfinite MPR coordinates")
+    if depths is not None:
+        rows = (side, 3)
+        # Use the stored pixel vectors in the same order as the inspector.
+        indices = np.arange(-n, n+1)
+        views = ((center + indices[:, None]*a[:3,1], np.broadcast_to(a[:3,0], rows),
+                  np.broadcast_to(a[:3,2], rows)) for a in affine)
+        return slab.project(result, image, overlay, projection, depths, views, column_offsets=indices)
     # scipy.ndimage does not implement every floating-point storage type.
     samples_source = image.data
     if samples_source.dtype.kind == "f" and samples_source.dtype.itemsize not in (4,8):
@@ -114,12 +121,8 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
             raise ValueError("intensity cannot be represented as finite float64")
     hi = np.asarray(image.shape)-1
     tol = 64*np.finfo(float).eps*max(1., float(np.max(hi)))
-    for i, (u,v,normal) in enumerate(axes):
-        affine[i,:3,:3] = np.column_stack((u*step,v*step,normal))
-        affine[i,:3,3] = center+off[0]*(u+v)
+    for i, (u,v,_) in enumerate(axes):
         if native is not None and overlay is None:
-            if not np.isfinite(affine[i]).all():
-                raise ValueError("nonfinite MPR coordinates")
             columns = center + off[:,None]*u
             samples, inside = native.scan(np.require(samples_source,requirements=["C","A"]),
                 columns,np.broadcast_to(v,columns.shape),off,image.spatial.origin,
@@ -128,7 +131,7 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
             continue
         world = center+off[None,:,None]*u+off[:,None,None]*v
         ijk = image.spatial.index(world)
-        if not np.isfinite(ijk).all() or not np.isfinite(affine[i]).all():
+        if not np.isfinite(ijk).all():
             raise ValueError("nonfinite MPR coordinates")
         keep = np.all((ijk >= -tol) & (ijk <= hi+tol), axis=-1)
         valid[i] = keep
@@ -143,21 +146,44 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
                 raise ValueError("nonfinite MPR intensity")
             intensity[i,keep] = samples
             if overlay is not None:
-                nearest = _nearest_label_indices(coords, hi, tol)
+                nearest = slab.nearest_label_indices(coords, hi, tol)
                 result["overlay"][i,keep] = overlay.data[tuple(nearest.T)]
     return result
 
 
-def pixel_info(result, view, row, column):
+def _pixel_ray(result, view, row, column):
     at = (view,row,column)
     if any(type(i) is not int or not 0 <= i < n
            for i,n in zip(at,result["valid"].shape)):
         raise ValueError("MPR pixel index outside grid")
-    p = result["pixel_to_lps"][view] @ np.array([column,row,0.,1.])
+    a = result["pixel_to_lps"][view]
+    if "projection" not in result:
+        return (a @ [column, row, 0., 1.])[:3], a[:3,2]
+    mid = len(result["offset_mm"]) // 2
+    point = result["center_lps_mm"] + (row-mid)*a[:3,1] + (column-mid)*a[:3,0]
+    return point, a[:3,2]
+
+
+def depth_profile(image, result, view, row, column):
+    """Resample the inspected pixel in increasing signed depth order from its source."""
+    if not isinstance(image, ImageVolume) or image.kind != "intensity":
+        raise ValueError("intensity ImageVolume required")
+    point, normal = _pixel_ray(result, view, row, column)
+    depths = result.get("depth_offsets_mm", np.array([0.]))
+    return slab.profile(image, point, normal, depths)
+
+
+def pixel_info(result, view, row, column):
+    at = (view, row, column)
+    p, normal = _pixel_ray(result, view, row, column)
     valid = bool(result["valid"][at])
-    return {"lps_mm":p[:3].tolist(), "valid":valid,
+    label_valid = valid
+    if "center_valid" in result and "peak_offset_mm" not in result:
+        label_valid = bool(result["center_valid"][at])
+    return {"lps_mm":p.tolist(), "valid":valid,
             "intensity":float(result["intensity"][at]) if valid else None,
-            "label":str(int(result["overlay"][at])) if valid and "overlay" in result else None}
+            "label":str(int(result["overlay"][at])) if label_valid and "overlay" in result else None,
+            **slab.projection_info(result, at, p, normal)}
 
 
 def preview_rgb(result, view, low, high, *, label_id=None, crosshair=True):
@@ -172,12 +198,7 @@ def preview_rgb(result, view, low, high, *, label_id=None, crosshair=True):
     rgb = np.repeat(gray[:,:,None],3,axis=2)
     rgb[~valid] = (90,28,68)
     if label_id is not None:
-        if "overlay" not in result or type(label_id) is not int or not 0 < label_id < 2**64:
-            raise ValueError("exact positive integer overlay label required")
-        labels = result["overlay"][view]
-        maximum = 1 if labels.dtype.kind == "b" else np.iinfo(labels.dtype).max
-        mask = (valid & (labels == np.asarray(label_id,dtype=labels.dtype))
-                if label_id <= maximum else np.zeros(valid.shape,dtype=bool))
+        mask = slab.label_mask(result, view, label_id)
         rgb[mask] = np.rint(.55*rgb[mask]+.45*np.array([0,230,255])).astype(np.uint8)
     if crosshair:
         mid = val.shape[0]//2
@@ -200,7 +221,8 @@ def reformat_spec(spec_path, output_path):
     spec = json.loads(spec_path.read_text(encoding="utf-8"),object_pairs_hook=_unique_pairs)
     required = {"image","center_lps_mm","half_width_mm","pixel_step_mm",
                 "coordinate_system","units","reviewed"}
-    if (not isinstance(spec,dict) or not required <= set(spec) <= required|{"basis_lps","mode","overlay"}
+    optional = {"basis_lps", "mode", "overlay", "projection", "slab_thickness_mm", "slab_step_mm"}
+    if (not isinstance(spec,dict) or not required <= set(spec) <= required|optional
             or spec["reviewed"] is not True
             or (spec["coordinate_system"],spec["units"]) != ("LPS","mm")):
         raise ValueError("explicit reviewed LPS/mm MPR specification required")
@@ -212,7 +234,10 @@ def reformat_spec(spec_path, output_path):
     overlay = read_volume(base/spec["overlay"],"label") if "overlay" in spec else None
     result = reformat(image,spec["center_lps_mm"],half_width_mm=spec["half_width_mm"],
                       pixel_step_mm=spec["pixel_step_mm"],basis_lps=spec.get("basis_lps",np.eye(3)),
-                      mode=spec.get("mode","orthogonal"),overlay=overlay)
+                      mode=spec.get("mode","orthogonal"),overlay=overlay,
+                      projection=spec.get("projection","single"),
+                      slab_thickness_mm=spec.get("slab_thickness_mm"),
+                      slab_step_mm=spec.get("slab_step_mm"))
     meta = {"schema":"eonmedimage.multiplanar-reformat","version":1,
             "coordinate_system":"LPS","units":"mm","axis_order":["view","row","column"],
             "pixel_to_lps_input":["column","row","normal_offset_mm","one"],
@@ -220,6 +245,7 @@ def reformat_spec(spec_path, output_path):
             "source_spatial":image.spatial.to_dict(),"source_shape_xyz":list(image.shape),
             "intensity_interpolation":"trilinear","overlay_interpolation":"nearest_voxel",
             "overlay_supplied":overlay is not None,"clinical_validation":False}
+    meta.update(slab.projection_metadata(result))
     with out.open("xb") as f:
         np.savez_compressed(f,metadata=json.dumps(meta,allow_nan=False),**result)
     return meta

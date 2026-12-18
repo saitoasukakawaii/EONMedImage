@@ -5,7 +5,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from eonmedimage import backend, mpr, ImageVolume, Spatial
+from eonmedimage import backend, mpr, slab, ImageVolume, Spatial
 from eonmedimage.vascular import cpr, paths, track_quality
 from scipy.ndimage import map_coordinates
 
@@ -41,17 +41,23 @@ def test_sample_parity(cpp,dtype):
 
 
 @pytest.mark.parametrize("overlay",[False,True])
-def test_reformat_parity(cpp,overlay):
+@pytest.mark.parametrize("projection", ["single", "mip", "minip", "mean"])
+def test_reformat_parity(cpp,overlay,projection):
     grid=Spatial([20,-30,100],[.5,1.25,2],mpr.rotation_basis([23,-37,8])@np.diag([-1.,1.,1.]))
     a=ImageVolume(np.random.default_rng(2).normal(size=(29,23,21)),grid)
     labels=a.with_data((a.data>0).astype(np.uint64)+np.uint64(2**63+23),"label") if overlay else None
     path=paths.VesselPath(grid.world([[3,3,5],[13,15,11],[18,19,15]]))
+    options = {} if projection == "single" else dict(
+        projection=projection, slab_thickness_mm=6.5, slab_step_mm=.5)
     def run(impl):
-        with patch.object(mpr,"native",impl),patch.object(cpr,"native",impl),patch.object(paths,"native",impl):
+        # Deliberately split through an output row in the native run.
+        with (patch.object(mpr,"native",impl), patch.object(cpr,"native",impl),
+              patch.object(paths,"native",impl), patch.object(slab, "native", impl),
+              patch.object(slab, "_TILE_SAMPLES", 4096 if impl else slab._TILE_SAMPLES)):
             return (mpr.reformat(a,path.points[0],half_width_mm=9,pixel_step_mm=.25,
-                                 basis_lps=mpr.rotation_basis([13,2,31]),overlay=labels),
+                                 basis_lps=mpr.rotation_basis([13,2,31]),overlay=labels,**options),
                     cpr.curved_reformat(a,path,half_width_mm=9,sample_step_mm=.25,
-                                         station_step_mm=.5,overlay=labels))
+                                         station_step_mm=.5,overlay=labels,**options))
     for ref,actual in zip(run(None),run(cpp)):
         for key in ref:
             if ref[key].dtype.kind=="f":
@@ -74,6 +80,29 @@ def test_contact_and_order(cpp):
     np.testing.assert_array_equal(pairs,np.argwhere(np.triu(keep,1)))
     with pytest.raises(ValueError,match="Shorten"):
         cpp.pairs(boxes,boxes+.25,boxes,boxes+.25,True,1)
+
+
+@pytest.mark.parametrize("dtype", [np.int16, np.int32])
+def test_strided_slab_and_inspector_on_imported_zyx_buffer(cpp, dtype):
+    grid = Spatial([10, -4, 8], [.6, 1.1, 2.3], mpr.rotation_basis([13, 17, -5]))
+    image = ImageVolume(np.arange(9*11*15, dtype=dtype).reshape(9, 11, 15).T, grid)
+    assert image.data.flags.f_contiguous
+    overlay = image.with_data(image.data.astype(np.uint64) + np.uint64(2**63), "label")
+    def run(impl):
+        with patch.object(slab, "native", impl):
+            if impl:
+                sampler = slab._Sampler(image, single_ray=True)
+                assert np.shares_memory(sampler.data, image.data)
+            data = mpr.reformat(image, grid.world([10, 4, 3]), half_width_mm=2,
+                                pixel_step_mm=.5, projection="mip", slab_thickness_mm=4,
+                                slab_step_mm=.5, overlay=overlay)
+            return data, mpr.depth_profile(image, data, 0, 4, 4)
+    ref, expected = run(None)
+    actual, trace = run(cpp)
+    np.testing.assert_allclose(trace, expected)
+    for key in ("valid", "overlay", "peak_offset_mm"):
+        np.testing.assert_array_equal(actual[key], ref[key])
+    np.testing.assert_allclose(actual["intensity"], ref["intensity"], equal_nan=True)
 
 
 def test_bad_native_buffers(cpp):

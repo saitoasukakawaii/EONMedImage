@@ -21,6 +21,20 @@ def render(st):
     views,rows,cols=meta['shape']
     view=st.selectbox('Reformat angle',list(range(views)),format_func=lambda i:f"{data['angles_deg'][i]:g}°")
     valid=data['valid'][view]
+    if 'projection' in data:
+        depths = data['depth_offsets_mm']
+        mode = data['projection'].item()
+        title = {'mip':'Maximum intensity (MIP)', 'minip':'Minimum intensity (MinIP)',
+                 'mean':'Mean intensity'}[mode]
+        partial = np.count_nonzero(valid & (data['valid_count'][view] < len(depths)))
+        st.caption(f"{title} · {depths[-1]-depths[0]:g} mm slab · {len(depths)} samples "
+                   f"at {depths[1]-depths[0]:g} mm spacing · {partial} partially covered pixels.")
+        if mode == 'mean':
+            st.caption('The mean uses only in-volume samples. The inspector reports the center of '
+                       'the slab. Labels are available only where the center is inside the volume.')
+        else:
+            st.caption('The inspector shows the slab center in lps_mm and the selected sample in '
+                       'peak_lps_mm. Labels follow the selected sample.')
     if not valid.any():
         st.warning('No valid intensity samples in this view.')
         low,high=-1.,1.
@@ -47,7 +61,7 @@ def render(st):
         st.error(str(exc))
         return
     st.image(rgb,caption='Magenta: outside image support. Cyan: selected label. Grey: intensity.')
-    st.caption(f"Valid samples: {int(valid.sum())}/{valid.size}; path length {data['arc_length_mm'][-1]:.3f} mm.")
+    st.caption(f"{int(valid.sum())}/{valid.size} valid pixels · {data['arc_length_mm'][-1]:.3f} mm path length.")
     station=st.slider('Station index',0,rows-1,0,key='cpr_station')
     offset=st.slider('Offset index',0,cols-1,cols//2,key='cpr_offset')
     st.json(pixel_info(data,int(view),int(station),int(offset)))

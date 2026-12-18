@@ -6,11 +6,12 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from .cpr import MAX_PIXELS, MAX_STATIONS, MAX_VIEWS, MAX_HALF_SAMPLES, pixel_lps
+from .. import slab
+from .cpr import MAX_PIXELS, MAX_STATIONS, MAX_VIEWS, MAX_HALF_SAMPLES, pixel_ray
 
 _REQUIRED = {'metadata', 'arc_length_mm', 'offset_mm', 'angles_deg', 'origins_lps_mm',
              'u_lps', 'v_lps', 'tangent_lps', 'source_vertex_index', 'intensity', 'valid'}
-_MAX_UNCOMPRESSED = MAX_PIXELS*17 + 2_000_000
+_SLAB = {'projection.npy', 'depth_offsets_mm.npy', 'valid_count.npy', 'center_valid.npy'}
 
 
 def read_cpr(path):
@@ -22,19 +23,27 @@ def read_cpr(path):
         files = z.infolist()
         names = [f.filename for f in files]
         expected = {k+'.npy' for k in _REQUIRED}
-        if (len(names) != len(set(names)) or set(names) not in (expected, expected|{'overlay.npy'})
-                or sum(f.file_size for f in files) > _MAX_UNCOMPRESSED):
+        extra = set(names) - expected - {'overlay.npy'}
+        # Allow the v1 intensity, validity and optional label plus a v2
+        # uint16 count, center mask and (for extrema) float64 depth.
+        bytes_per_pixel = 17 + (3 if extra else 0) + (8 if 'peak_offset_mm.npy' in extra else 0)
+        if (len(names) != len(set(names)) or not expected <= set(names)
+                or extra not in (set(), _SLAB, _SLAB | {'peak_offset_mm.npy'})
+                or sum(f.file_size for f in files) > MAX_PIXELS*bytes_per_pixel + 2_000_000):
             raise ValueError('unexpected or oversized CPR archive')
     with np.load(p, allow_pickle=False) as z:
         raw = z['metadata']
         if raw.shape != () or raw.dtype.kind != 'U' or raw.nbytes > 256_000:
             raise ValueError('invalid CPR metadata')
         meta = json.loads(raw.item())
+        if (not isinstance(meta, dict) or type(meta.get('version')) is not int
+                or meta['version'] != (2 if extra else 1)
+                or meta.get('schema') != 'eonmedimage.curved-reformat'
+                or meta.get('coordinate_system') != 'LPS' or meta.get('units') != 'mm'
+                or meta.get('axis_order') != ['view','station','offset']
+                or meta.get('affine_image') is not False):
+            raise ValueError('unsupported CPR metadata')
         data = {k:z[k] for k in z.files if k!='metadata'}
-    if (meta.get('schema'),meta.get('version'),meta.get('coordinate_system'),meta.get('units'),
-            meta.get('axis_order'),meta.get('affine_image')) != (
-                'eonmedimage.curved-reformat',1,'LPS','mm',['view','station','offset'],False):
-        raise ValueError('unsupported CPR metadata')
     intensity,valid = data['intensity'],data['valid']
     if intensity.ndim != 3:
         raise ValueError('invalid CPR dimensions')
@@ -68,7 +77,12 @@ def read_cpr(path):
         overlay=data['overlay']
         if overlay.shape!=intensity.shape or overlay.dtype.kind not in 'bui' or np.any(overlay<0) or np.any(overlay[~valid]!=0):
             raise ValueError('invalid CPR overlay')
+    slab.validate_projection(meta, data)
     return meta,data
+
+
+def _label_support(data):
+    return data['center_valid'] if data.get('projection') == 'mean' else data['valid']
 
 
 def preview_rgb(data, view, low, high, *, label_id=None):
@@ -83,17 +97,17 @@ def preview_rgb(data, view, low, high, *, label_id=None):
     rgb=np.repeat(gray[:,:,None],3,axis=2)
     rgb[~valid]=(90,28,68)
     if label_id is not None:
-        if 'overlay' not in data or type(label_id) is not int or label_id<=0:
-            raise ValueError('positive integer overlay label required')
-        mask=valid&(data['overlay'][view]==label_id)
+        mask = slab.label_mask(data, view, label_id)
         rgb[mask]=np.rint(.55*rgb[mask]+.45*np.array([0,230,255])).astype(np.uint8)
     return rgb
 
 
 def pixel_info(data, view, station, offset):
-    p=pixel_lps(data,view,station,offset)
+    p, normal = pixel_ray(data,view,station,offset)
     at=(view,station,offset); valid=bool(data['valid'][at])
-    return {'arc_length_mm':float(data['arc_length_mm'][station]),'offset_mm':float(data['offset_mm'][offset]),
+    info = {'arc_length_mm':float(data['arc_length_mm'][station]),'offset_mm':float(data['offset_mm'][offset]),
             'lps_mm':p.tolist(),'valid':valid,
             'intensity':float(data['intensity'][at]) if valid else None,
-            'label':str(int(data['overlay'][at])) if valid and 'overlay' in data else None}
+            'label':str(int(data['overlay'][at])) if 'overlay' in data and _label_support(data)[at] else None}
+    info.update(slab.projection_info(data, at, p, normal))
+    return info

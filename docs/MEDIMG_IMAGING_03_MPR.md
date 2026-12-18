@@ -6,6 +6,9 @@ in-plane spacing; rotate the whole basis or export a single arbitrary plane.
 No solver dependency, diagnostic interpretation, patient data, or clinical
 qualification.
 
+For MIP, MinIP, mean intensity, depth profiles and linked navigation to a
+selected extremum, see [thick-slab image review](MEDIMG_IMAGING_11_SLAB.md).
+
 ## Headless use
 
 Create a JSON specification with paths relative to that specification:

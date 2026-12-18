@@ -16,6 +16,10 @@ eonmedimage --help
 
 `pip install .` installs NumPy/SciPy/scikit-image; `.[medical]` adds SimpleITK (ITK/GDCM backend) and pydicom; `.[geometry]` adds VTK. VMTK is an optional externally managed backend: see [backends](docs/backends.md). No automatic algorithm fallback is used for explicit VMTK requests. The package does not choose a license for the owner; review the upstream and project licenses before redistribution.
 
+## Thick-slab image review
+
+Compare a single slice, maximum intensity (MIP), minimum intensity (MinIP) and mean intensity on the same physical grid. The **Linked MPR viewer** plots the depth profile and can open an extremum in all three single slices. **CPR preview** reports the selected source point along a curved vessel. [Try the synthetic crossing example](docs/MEDIMG_IMAGING_11_SLAB.md).
+
 ## End-to-end synthetic workflow
 
 Run from the repository root (requires VTK for clipping):
