@@ -190,6 +190,8 @@ Use **Centerline branch editor → Reconstruct branch ports → EONMesh geometry
 
 For oblique ports, select **Keep exact cut planes** and **Closed VTP**. The [pre-capped example](docs/MEDIMG_CAPPED_BRANCH.md) keeps the original 6 mm path-based planes, adds interior cap points and maps the surface IDs to physical boundary tags. Use `eonmedimage branch-capped` to export and `branch-capped-verify` to reproduce the geometry and recipe from the local label volume.
 
+With EONMesh installed, use **Compare cap spacings** or `eonmedimage branch-study` to build and rank up to six Tet4 meshes on the same wall. Inspect the lowest-quality cells in 3D, download all passing meshes and repeat the independent boundary and topology checks. See the [mesh study walkthrough](docs/MEDIMG_BRANCH_STUDY.md).
+
 ## Optional C++20 acceleration and SDK
 
 The default installation continues to use the Python reference implementation. To opt in from a checkout, install `./native` alongside the main package and set `EONMEDIMAGE_BACKEND=cpp` before launch. See [MEDIMG-CPP-01–32 status, build and verification](docs/MEDIMG_CPP.md).

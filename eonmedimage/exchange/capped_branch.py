@@ -57,6 +57,12 @@ def export_capped(labels, spec_path, directory):
     if root.is_symlink() or root.exists():
         raise FileExistsError(root)
     files, report = _rebuild(labels, spec_path)
+    write_artifacts(root, files)
+    return report
+
+
+def write_artifacts(root, files):
+    """Publish the internally generated cap files in a fresh directory."""
     root.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=root.parent, prefix=".eonmed-capped-") as tmp:
         stage = Path(tmp) / "branch"
@@ -69,7 +75,6 @@ def export_capped(labels, spec_path, directory):
         if root.is_symlink() or root.exists():
             raise FileExistsError(root)
         stage.rename(root)
-    return report
 
 
 def verify_capped(labels, directory):
@@ -83,7 +88,11 @@ def verify_capped(labels, directory):
             or not all((root / name).is_file() for name in required - {"geometry"})):
         raise ValueError("Expected a complete capped branch directory without links or extra files.")
     files, report = _rebuild(labels, root / "replay.json")
+    check_files(root, files)
+    return report
+
+
+def check_files(root, files):
     for name, data in files.items():
         if digest(root / name) != hashlib.sha256(data).hexdigest():
             raise ValueError(f"Capped branch replay differs at {name}.")
-    return report

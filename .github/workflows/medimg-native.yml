@@ -1,9 +1,9 @@
 name: MEDIMG native parity
 on:
   push:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_bundle.py', 'tests/test_capped*.py', 'examples/branch_*.json', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', '.github/workflows/medimg-native.yml']
   pull_request:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_bundle.py', 'tests/test_capped*.py', 'examples/branch_*.json', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', '.github/workflows/medimg-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,7 +54,7 @@ jobs:
           for backend in python cpp; do
             export EONMEDIMAGE_BACKEND=$backend
             python -m pytest -q tests/test_native_surfaces.py -k workbench
-            python -m pytest -q tests/test_branch_bundle.py tests/test_capped*.py
+            python -m pytest -q tests/test_branch_*.py tests/test_capped*.py
           done
         env:
           EONMESH_BRANCH: '1'

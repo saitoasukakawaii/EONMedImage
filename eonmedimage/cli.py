@@ -42,6 +42,15 @@ def main(argv=None):
     a.add_argument('labels'); a.add_argument('spec'); a.add_argument('output')
     a=sub.add_parser('branch-capped-verify', help='Replay a closed branch from the source label volume')
     a.add_argument('labels'); a.add_argument('directory')
+    a=sub.add_parser('branch-mesh-check', help='Check a closed branch and its EONMesh Tet4 result')
+    a.add_argument('labels'); a.add_argument('branch'); a.add_argument('mesh')
+    a=sub.add_parser('branch-study', help='Compare measured Tet4 quality on one reviewed wall')
+    a.add_argument('labels'); a.add_argument('spec'); a.add_argument('output')
+    a.add_argument('--spacings-mm', nargs='+', type=float, required=True,
+                   help='2–6 distinct cap spacings replacing the single spacing in the capped spec')
+    a.add_argument('--timeout-s', type=int, default=120, help='Time limit per EONMesh build')
+    a=sub.add_parser('branch-study-verify', help='Recheck all passing candidates and their ranking')
+    a.add_argument('labels'); a.add_argument('directory')
     a=sub.add_parser('openings'); a.add_argument('mask'); a.add_argument('spec')
     a=sub.add_parser('check'); a.add_argument('directory')
     a=sub.add_parser('phantom'); a.add_argument('output'); a.add_argument('--taper',type=float,default=0.)
@@ -158,6 +167,16 @@ def main(argv=None):
             report=(export_capped(args.labels,args.spec,args.output) if c=='branch-capped'
                     else verify_capped(args.labels,args.directory))
             print(json.dumps(report,indent=2,allow_nan=False)); return 0
+        if c=='branch-mesh-check':
+            from .exchange.branch_study import check_handoff
+            print(json.dumps(check_handoff(args.labels,args.branch,args.mesh),indent=2,allow_nan=False))
+            return 0
+        if c in ('branch-study','branch-study-verify'):
+            from .exchange.branch_study import export_study, verify_study
+            report=(export_study(args.labels,args.spec,args.output,args.spacings_mm,timeout=args.timeout_s)
+                    if c=='branch-study' else verify_study(args.labels,args.directory))
+            print(json.dumps(report,indent=2,allow_nan=False))
+            return 0 if report['selected_index'] is not None else 2
         if c in ('bundle','openings'):
             spec=_json(args.spec); s=mask_to_surface(read_volume(args.mask,'mask'))
             for plane in spec['cuts']: s=clip_plane(s,plane['origin_mm'],plane['keep_normal'])

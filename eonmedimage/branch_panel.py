@@ -30,6 +30,9 @@ def scene(branch,selected,inlet):
 
 
 def render(st,editor):
+    # Drop previous downloads unless this rerun reaches the same reviewed export.
+    saved = st.session_state.pop("branch_closed_download",None)
+    study = st.session_state.pop("branch_mesh_study",None)
     st.caption("Source suggests the inlet. Only terminal targets suggest outlets. Check the geometry "
                "and roles manually. A plane cuts the entire mask. Use an isolated vessel tree.")
     inset = st.number_input("Terminal inset along grid path (mm)",min_value=.1,value=6.,step=.25)
@@ -130,7 +133,7 @@ def render(st,editor):
                              value=1.,step=.1,format="%.6f",key="branch_max_volume")
     identity = f"{token}_{inlet}_{volume}"
     if mode=="Closed VTP":
-        _closed_export(st,branch,inlet,volume,identity)
+        _closed_export(st,branch,inlet,volume,identity,saved,study)
         return
     if st.checkbox("I reviewed the open wall, inlet and outlet tags for EONMesh.",
                    key="mesh_review_"+identity):
@@ -145,7 +148,7 @@ def render(st,editor):
                            "application/json",key="mesh_replay_"+identity)
 
 
-def _closed_export(st,branch,inlet,volume,identity):
+def _closed_export(st,branch,inlet,volume,identity,saved,study):
     spacing = st.number_input("Cap point spacing (mm)",min_value=.001,value=.7,step=.1,
                               format="%.3f",key="branch_cap_spacing")
     repair = st.checkbox("Request interior Tet4 repair in EONMesh",value=True,
@@ -156,16 +159,28 @@ def _closed_export(st,branch,inlet,volume,identity):
     if not st.checkbox("I reviewed all cuts, boundary tags and closed VTP settings for EONMesh.",
                        key="capped_review_"+identity):
         return
-    try:
-        from .exchange.capped_branch import capped_download
-        archive,report = capped_download(branch,inlet,volume,spacing,repair)
-    except (ValueError,RuntimeError,OSError,ImportError) as exc:
-        st.error(f"Closed VTP export stopped. {exc}")
-        return
-    st.caption("Cap triangle quality before volume meshing. Check Tet4 quality in EONMesh.")
-    st.dataframe([{"Port":p["name"],"Boundary tag":p["tag"],"Area (mm²)":p["area_mm2"],
-                   "Triangles":p["triangles"],"Added points":p["added_points"],
-                   "Minimum mean ratio":p["minimum_mean_ratio"]} for p in report["ports"]],
-                 hide_index=True)
-    st.download_button("Download EONMesh closed VTP ZIP",archive,"branch-closed-vtp.zip",
-                       "application/zip",key="capped_zip_"+identity)
+    if saved is None or saved["identity"]!=identity:
+        try:
+            from .exchange.capped_branch import capped_download
+            archive,report = capped_download(branch,inlet,volume,spacing,repair)
+        except ValueError as exc:
+            saved = dict(identity=identity,error=str(exc))
+        except (RuntimeError,OSError,ImportError) as exc:
+            st.error(f"Closed VTP export stopped. {exc}")
+            return
+        else:
+            saved = dict(identity=identity,archive=archive,report=report)
+    st.session_state["branch_closed_download"] = saved
+    if "error" in saved:
+        st.warning(f'Closed VTP export failed at {spacing:g} mm. {saved["error"]} '
+                   'You can still compare other spacings below.')
+    else:
+        st.caption("Cap triangle quality before volume meshing. Check Tet4 quality in EONMesh.")
+        st.dataframe([{"Port":p["name"],"Boundary tag":p["tag"],"Area (mm²)":p["area_mm2"],
+                       "Triangles":p["triangles"],"Added points":p["added_points"],
+                       "Minimum mean ratio":p["minimum_mean_ratio"]} for p in saved["report"]["ports"]],
+                     hide_index=True)
+        st.download_button("Download EONMesh closed VTP ZIP",saved["archive"],"branch-closed-vtp.zip",
+                           "application/zip",key="capped_zip_"+identity)
+    from .branch_study_panel import render_study
+    render_study(st,branch,inlet,volume,repair,identity,study)

@@ -13,7 +13,10 @@ eonmedimage branch-capped-verify branch-demo/branches.npz branch-capped
 eonmesh build branch-capped/eonmesh.json -o mesh-capped
 eonmesh check mesh-capped
 eonmesh topology mesh-capped --strict
+eonmedimage branch-mesh-check branch-demo/branches.npz branch-capped mesh-capped
 ```
+
+The last command checks the association between the original labels, the pre-capped surface and the actual volume mesh. To compare several spacings, see [measured cap spacing studies and 3D cell inspection](MEDIMG_BRANCH_STUDY.md).
 
 The [input specification](../examples/branch_capped.json) uses the same three seeds as the [branch tutorial](MEDIMG_IMAGING_10L_PORTS.md). In the workbench choose **Centerline branch editor**, extract the paths, then enable **Reconstruct branch ports**. Keep the 6 mm inset, zero smoothing cycles and the original path directions. Enable **Keep exact cut planes** before building. Review the resulting rims and select the source as inlet.
 
