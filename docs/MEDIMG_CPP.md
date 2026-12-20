@@ -1,4 +1,4 @@
-# MEDIMG-CPP-01–41 · incremental native migration
+# MEDIMG-CPP-01–45 · incremental native migration
 
 The Python package remains independently installable. The native wheel replaces selected kernels in existing workflows. The standalone SDK also builds without Python or VTK. Both use C++20.
 
@@ -16,7 +16,7 @@ python -m scripts.benchmark_native
 
 In PowerShell set `$env:EONMEDIMAGE_BACKEND = "cpp"` before starting Python or the GUI. Set it to `python` and restart to return to the reference path. The default is `python`. Explicit `cpp` fails if the module is missing. Optional `auto` falls back only for an absent extension. Incompatible API versions, runtime errors and missing dependencies of an installed module surface to the caller. Rebuild the extension after native changes. There is no binary release in this change.
 
-See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 6 (native package 0.6.0). Upgrade with `python -m pip install --upgrade ./native`. Earlier extensions lack one or more imaging kernels and are rejected in both `cpp` and `auto` modes. The standalone C ABI is still version 1.
+See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 7 (native package 0.7.0). Upgrade with `python -m pip install --upgrade ./native`. Earlier extensions lack one or more imaging kernels and are rejected in both `cpp` and `auto` modes. The standalone C ABI is still version 1.
 
 See [surface operations and optional ITK/VTK bridges](MEDIMG_CPP_SURFACES.md) for CPP-17–24.
 
@@ -83,6 +83,73 @@ Each row defines the scope for this increment. Integration means a kernel is cal
 | 39 | Shared destination-to-source grid for preprocessing and affine registration | Transform estimation stays in SimpleITK |
 | 40 | Typed 3D nearest and trilinear resampling with an axis lookup table for aligned volumes | Cubic interpolation stays in SciPy |
 | 41 | Exact 64-bit labels, reflected grids, singleton axes and installed SDK tests | Resampling has no C ABI entry point |
+| 42 | Separable 3D Gaussian convolution with reflected edges and double output | The host converts mm to per-axis voxel sigma |
+| 43 | Typed, multi-seed region growing and shared traversal with vessel hysteresis | Six-connected, inclusive interval |
+| 44 | Physical ball dilation, erosion, opening and closing | Binary masks with zero exterior |
+| 45 | Separable Euclidean distance transform shared with vascular processing | Distances between voxel centers |
+
+## 3D filters and segmentation
+
+The [CLI and Python walkthrough](MEDIMG_IMAGING_13_FILTERS.md) runs all four
+operations on a synthetic volume. A C++20 host can use these headers directly.
+Pass contiguous XYZ arrays with Z varying fastest, separate output buffers
+and binary masks encoded as bytes with values 0 and 1. Keep the input alive
+throughout each call and discard the output if an exception occurs.
+
+```cpp
+#include <eonmed/gaussian.hpp>
+#include <eonmed/region_grow.hpp>
+#include <eonmed/morphology.hpp>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+int main() {
+    using namespace eonmed;
+    const Shape size{9,9,3};
+    const Vec spacing{.5,.5,2.};
+    std::array<double,243> tube{}, filtered{}, field{};
+    std::array<std::uint8_t,243> mask{}, expanded{};
+    const Shape seeds[] = {{4,4,1}};
+    for (int z=0; z<3; ++z) tube[(4*9+4)*3+z] = 1.;
+    // Physical sigma 0.25 mm divided by each axis spacing.
+    gaussian<double>(tube, size, {.5,.5,.125}, filtered);
+    region_grow<double>(filtered, size, seeds, .5, 1., mask);
+    binary_morphology(mask, size, spacing, Morphology::dilate, .5, expanded);
+    distance_map(expanded, size, spacing, DistanceMode::signed_distance, field);
+    return std::abs(field[(4*9+4)*3+1] - std::sqrt(.5)) < 1e-12 && field[0] < 0 ? 0 : 1;
+}
+```
+
+The host converts LPS seed positions to XYZ indices and divides physical
+sigma by spacing before calling the filter. Morphology and distance maps
+take XYZ spacing directly in millimetres. Here the center is one in-plane
+diagonal from background, including after expansion along both in-plane axes.
+The signed field uses voxel centers and the sign is positive inside.
+
+### Synthetic 3D filter benchmark
+
+Run `python -m scripts.benchmark_filters` with API 7 installed. The script
+checks geometry, dtype, exact mask equality and floating-point agreement
+before timing five alternating calls per backend. The table shows median
+wall time on Windows x64 with Python 3.13.15, NumPy 2.5.5 and SciPy 1.18.1.
+The 161 × 161 × 31 int16 phantom has spacing (0.4, 0.4, 0.8) mm.
+Smoothing and region growing use the original image independently. Both
+closings and both fields use the same 11,785-voxel grown mask.
+
+| Operation | Python (ms) | C++ (ms) | Speedup | Agreement |
+| --- | ---: | ---: | ---: | --- |
+| Gaussian, σ = 0.8 mm | 23.86 | 17.70 | 1.35× | Max error 1.14e-13 |
+| Seed (0, 0, 4) mm, inclusive 140 to 600 | 11.28 | 1.62 | 6.97× | Exact |
+| Close, radius 0.8 mm | 20.09 | 5.13 | 3.92× | Exact |
+| Close, radius 2 mm | 341.31 | 95.87 | 3.56× | Exact |
+| Inside distance | 158.29 | 42.69 | 3.71× | Max error 4.45e-16 mm |
+| Signed distance | 269.24 | 80.35 | 3.35× | Max error 7.11e-15 mm |
+
+These timings describe one synthetic case. Results depend on input size,
+spacing, density and hardware. The separate allocation peaks in the JSON
+omit native buffers outside the Python allocator.
+
 
 ## Volume resampling
 
@@ -246,7 +313,7 @@ VTK or BLAS dependency.
 
 ### Seeded candidate masks
 
-After fusing all scales, call [candidate_mask](../native/include/eonmed/hysteresis.hpp)
+After fusing all scales, call [candidate_mask](../native/include/eonmed/region_grow.hpp)
 once on the **whole** float32 response. Thresholds include both endpoints.
 Optional seeds are XYZ indices. The Python workflow resolves LPS coordinates
 using the same half-voxel tie rule as label overlays. With no seeds the

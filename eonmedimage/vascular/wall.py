@@ -1,7 +1,7 @@
 """Thickness provenance and geometric estimates on aligned image labels."""
 from dataclasses import dataclass
 import numpy as np
-from scipy.ndimage import distance_transform_edt
+from ..morphology import _distance_array
 
 @dataclass(frozen=True)
 class Thickness:
@@ -34,5 +34,5 @@ def distance_estimate(inner,outer):
     # Reject truncation: a voxel-center estimate cannot determine the true exterior on a cropped edge.
     if any(np.take(b,i,axis=ax).any() for ax in range(3) for i in (0,-1)): raise ValueError('outer envelope touches image border')
     rim=a&~binary_erosion(a)
-    d=distance_transform_edt(b,sampling=inner.spatial.spacing)
+    d=_distance_array(b, inner.spatial.spacing, "inside")
     return inner.spatial.world(np.argwhere(rim)),Thickness(d[rim],'image_derived_estimate','nearest exterior voxel centre; resolution-limited')

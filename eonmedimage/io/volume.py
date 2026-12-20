@@ -62,7 +62,10 @@ def read_volume(path, kind='intensity'):
 def write_volume(volume, path):
     p = Path(path)
     if p.suffix.lower() == '.npz':
-        np.savez_compressed(p, data=volume.data, spatial=json.dumps(volume.spatial.to_dict()))
+        # NumPy appends ".npz" to paths ending in ".NPZ", bypassing the
+        # caller's overwrite check. Always write to the requested path.
+        with p.open('wb') as stream:
+            np.savez_compressed(stream, data=volume.data, spatial=json.dumps(volume.spatial.to_dict()))
         return
     if not p.name.lower().endswith(('.nii', '.nii.gz', '.nrrd', '.mha')):
         raise ValueError('unsupported volume output')

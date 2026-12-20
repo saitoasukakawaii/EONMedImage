@@ -1,6 +1,7 @@
 """Image-constrained normal-ray thickness; limited by voxel resolution."""
 import numpy as np
-from scipy.ndimage import distance_transform_edt,map_coordinates
+from scipy.ndimage import map_coordinates
+from ..morphology import _distance_array
 from ..reconstruction import mask_to_surface
 
 
@@ -29,7 +30,7 @@ def normal_thickness(inner,outer,*,max_ray_mm=15.,min_valid_fraction=.9,max_vert
     if np.any(norm<=0): raise ValueError('undefined surface normal')
     normal/=norm[:,None]
     spacing=inner.spatial.spacing
-    def sdf(m): return distance_transform_edt(m,sampling=spacing)-distance_transform_edt(~m,sampling=spacing)
+    def sdf(m): return _distance_array(m, spacing, "signed")
     d_outer=sdf(b); d_inner=sdf(a); step=float(min(spacing)/4)
     count=int(np.ceil(max_ray_mm/step))
     if count>2000: raise ValueError('ray sample budget exceeded')

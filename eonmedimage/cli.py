@@ -11,6 +11,14 @@ from .io.volume import read_volume,write_volume
 def _json(path): return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
+def _threshold_value(text):
+    # Preserve integer endpoints beyond the exact range of a double.
+    try:
+        return int(text)
+    except ValueError:
+        return float(text)
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(prog='eonmedimage',description=__doc__)
     p.add_argument('--version',action='version',version=__version__)
@@ -18,8 +26,24 @@ def main(argv=None):
     a=sub.add_parser('dicom-list'); a.add_argument('directory')
     a=sub.add_parser('dicom-import'); a.add_argument('directory'); a.add_argument('output'); a.add_argument('--series-uid')
     a=sub.add_parser('inspect'); a.add_argument('input')
+    a=sub.add_parser('gaussian', help='Smooth a 3D intensity volume on its original physical grid')
+    a.add_argument('input'); a.add_argument('output')
+    a.add_argument('--sigma-mm', type=float, required=True)
+    a=sub.add_parser('morphology', help='Process a binary mask with a 3D ball in millimetres')
+    a.add_argument('input'); a.add_argument('output')
+    a.add_argument('--operation', choices=['dilate','erode','open','close'], required=True)
+    a.add_argument('--radius-mm', type=float, required=True)
+    a=sub.add_parser('distance', help='Compute physical voxel-center distances in millimetres')
+    a.add_argument('input'); a.add_argument('output')
+    a.add_argument('--mode', choices=['inside','outside','signed'], default='inside',
+                   help='Signed distances are positive inside the mask')
     a=sub.add_parser('resample'); a.add_argument('input'); a.add_argument('output'); a.add_argument('--spacing',nargs=3,type=float,required=True); a.add_argument('--kind',choices=['intensity','mask','label'],default='intensity'); a.add_argument('--sigma-mm',type=float)
-    a=sub.add_parser('segment'); a.add_argument('input'); a.add_argument('output'); a.add_argument('--low',type=float,required=True); a.add_argument('--high',type=float,required=True); a.add_argument('--seed',nargs=3,type=float,action='append')
+    a=sub.add_parser('segment', help='Threshold or grow six-connected regions from LPS seeds')
+    a.add_argument('input'); a.add_argument('output')
+    a.add_argument('--low', type=_threshold_value, required=True)
+    a.add_argument('--high', type=_threshold_value, required=True)
+    a.add_argument('--seed', nargs=3, type=float, action='append', metavar=('X','Y','Z'),
+                   help='LPS position in millimetres, repeat to select more components')
     a=sub.add_parser('vessel-enhance', help='Enhance bright or dark tubes and export a source-grid candidate mask')
     a.add_argument('spec'); a.add_argument('output')
     for name in ('surface-export','surface-verify'):
@@ -132,6 +156,20 @@ def main(argv=None):
             write_volume(read_series(args.directory,args.series_uid),args.output); return 0
         if c=='inspect':
             v=read_volume(args.input); print(json.dumps({**v.spatial.to_dict(),'shape':v.shape,'range':[float(v.data.min()),float(v.data.max())]},indent=2)); return 0
+        if c in ('gaussian','morphology','distance'):
+            out = Path(args.output)
+            if out.exists() or out.is_symlink():
+                raise ValueError("a new output file is required")
+            if c=='gaussian':
+                from .preprocessing import gaussian
+                result = gaussian(read_volume(args.input), args.sigma_mm)
+            else:
+                from .morphology import binary_morphology, distance_transform
+                mask = read_volume(args.input, 'mask')
+                result = (binary_morphology(mask, args.operation, args.radius_mm)
+                          if c=='morphology' else distance_transform(mask, args.mode))
+            write_volume(result, out)
+            return 0
         if c=='resample':
             from .preprocessing import resample, gaussian
             v=read_volume(args.input,args.kind)

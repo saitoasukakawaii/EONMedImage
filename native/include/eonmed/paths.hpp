@@ -1,5 +1,5 @@
 #pragma once
-#include "image.hpp"
+#include "distance.hpp"
 #include <cstdint>
 #include <functional>
 #include <queue>
@@ -7,54 +7,10 @@
 #include <vector>
 
 namespace eonmed {
-using Mask = std::span<const std::uint8_t>;
-
-// Lower envelope of squared-distance parabolas. The two virtual sites at
-// -1 and n give the same exterior background as padding each face by one.
-inline void clearance(Mask mask,Shape shape,Vec spacing,std::span<double> d) {
-    const auto size=volume_size(shape);
-    if(size!=d.size() || size!=mask.size() || !finite(spacing))
-        throw std::invalid_argument("invalid mask or spacing");
-    for(int k=0;k<3;++k) {
-        const double extent=spacing[k]*(shape[k]+1.);
-        if(!(spacing[k]>0) || !std::isfinite(1./(spacing[k]*spacing[k])) ||
-           !std::isfinite(extent*extent*4))
-            throw std::invalid_argument("invalid physical scale");
-    }
-    const double inf=std::numeric_limits<double>::infinity();
-    for(std::size_t i=0;i<size;++i) d[i]=mask[i]?inf:0.;
-    struct Site { double pos,value,start; };
-    std::vector<Site> hull;
-    std::size_t stride=1;
-    for(int k=2;k>=0;--k) {
-        const auto n=shape[k], block=n*stride;
-        const double weight=spacing[k]*spacing[k];
-        for(std::size_t b=0;b<size;b+=block) for(std::size_t j=0;j<stride;++j) {
-            auto at=[&](std::size_t i)->double& { return d[b+j+i*stride]; };
-            hull.clear();
-            hull.push_back({-1.,0.,-inf});
-            for(std::size_t i=0;i<=n;++i) {
-                const double v=i<n ? at(i) : 0.;
-                if(!std::isfinite(v)) continue;
-                double split;
-                for(;;) {
-                    auto s=hull.back();
-                    split=(double(i)+s.pos)*.5+(v-s.value)/(2*weight*(double(i)-s.pos));
-                    if(hull.size()==1 || split>s.start) break;
-                    hull.pop_back();
-                }
-                hull.push_back({double(i),v,split});
-            }
-            std::size_t a=0;
-            for(std::size_t i=0;i<n;++i) {
-                while(a+1<hull.size() && hull[a+1].start<=double(i)) ++a;
-                const double delta=(double(i)-hull[a].pos)*spacing[k];
-                at(i)=hull[a].value+delta*delta;
-            }
-        }
-        stride=block;
-    }
-    for(double& x:d) x=std::sqrt(x);
+// Vessel radii historically treat any nonzero byte as lumen and assume
+// one layer of exterior background around all six faces.
+inline void clearance(Mask mask, Shape shape, Vec spacing, std::span<double> d) {
+    distance_detail::transform(mask, shape, spacing, d, false, true);
 }
 
 // A single predecessor field gives all selected targets the same trunk.

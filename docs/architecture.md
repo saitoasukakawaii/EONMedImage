@@ -18,7 +18,7 @@ flowchart TD
     IO --> Core
     Workflows --> Ref["NumPy / SciPy reference"]
     Workflows --> Backend["Process backend selection"]
-    Backend --> Binding["pybind11 extension, API 6"]
+    Backend --> Binding["pybind11 extension, API 7"]
     Binding --> Native["C++20 headers"]
     SDK["C++ host"] --> Native
     ABI["Existing C ABI 1 operations"] --> Native
@@ -27,7 +27,7 @@ flowchart TD
 ### Findings and changes
 
 We compared the source at `33f34e2` with this revision. The import counts
-below come from resolving module-level Python import statements in 237
+below come from resolving module-level Python import statements in 238
 package files and following their transitive internal dependencies. They
 exclude local imports, dynamic dispatch and third-party packages. No cycle
 was found in either top-level graph.
@@ -40,8 +40,9 @@ was found in either top-level graph.
 | The Python enhancement path allocated full symmetric tensors and ran a general eigensolver on eligible voxels. | Use a [single-scale C++ block kernel](MEDIMG_CPP.md#vessel-enhancement) with six derivative buffers and a symmetric 3 × 3 solver. | Analytic curvature, inverted contrast, short axes, partial tiles, disconnected ROIs and candidate masks are tested on both paths. |
 | Single-view sampling had three implementations. Each view could copy the same transposed source, and the inspector could disagree with the displayed boundary pixel. | MPR and CPR supply geometry to [one sampler](../eonmedimage/slab.py). It prepares a source once and preserves the order of operations for each pixel and its profile. | Tests cover oblique corners, float16 inputs, floating binary masks, reflected axes and full uint64 label IDs. |
 | Thick slabs transferred every depth to NumPy. A remote intensity outlier could give the wrong peak depth and overlay. | [Fuse sampling and projection](../native/include/eonmed/slab.hpp) and check ambiguous extrema against the local interpolation weights. | Compare both backends on 513 depths, partial coverage, exact label provenance and both signs of a distant outlier. |
-| Two global propagations and validation of already-boolean arrays increased peak memory during seed edits. | [Six-connected C++ traversal](../native/include/eonmed/hysteresis.hpp) uses the output as workspace. Boolean masks retain the immutable copy without redundant membership tests. | Randomized SciPy comparisons, seams at 64 and 128 voxels and a 250,000-voxel chain exercise connectivity and stack safety. |
+| Two global propagations and validation of already-boolean arrays increased peak memory during seed edits. | [Six-connected C++ traversal](../native/include/eonmed/region_grow.hpp) uses the output as workspace. Boolean masks retain the immutable copy without redundant membership tests. | Randomized SciPy comparisons, seams at 64 and 128 voxels and a 250,000-voxel chain exercise connectivity and stack safety. |
 | Preprocessing and affine registration computed different index maps. Roundoff could discard boundary planes and conversion to double could corrupt large labels. | Both use [one physical pull map and typed resampling](MEDIMG_CPP.md#volume-resampling). Extension loading is local to eligible operations. | Identity on a reflected grid, anisotropic spacing changes, exact uint64 fill, oblique labels, singleton slices and coarse localization are tested on both backends. |
+| Centerline clearance, vessel wall distances and mask cleanup use the same physical metric. | Extract a [separable distance transform](../native/include/eonmed/distance.hpp). Select the target class and exterior policy at the caller. | Exhaustive small masks, anisotropic spacing, face contacts and independent footprint comparisons cover both morphology paths. |
 
 The `--version` command loaded 596 modules before these changes and 228
 afterwards on Windows with Python 3.13. The tests enforce which stacks stay
@@ -54,6 +55,8 @@ python -m scripts.benchmark_enhancement
 python -m scripts.benchmark_projections
 python -m pytest -q tests/test_native_resampling.py
 python -m scripts.benchmark_resampling
+python -m pytest -q tests/test_native_gaussian.py tests/test_native_region_grow.py tests/test_native_morphology.py
+python -m scripts.benchmark_filters
 ```
 
 ### Sampling and segmentation boundaries
@@ -72,7 +75,21 @@ parameters and optional voxel indices. No GUI state, clinical identifiers,
 filesystem paths or Python objects enter the C++ headers. C++ consumers can
 include the same headers independently of the pybind11 module.
 
+[Smoothing and segmentation](MEDIMG_IMAGING_13_FILTERS.md) use that same
+boundary. Resampling, Gaussian filtering and region growing dispatch typed
+buffers through one binding helper. The iterative region grow shares its
+traversal with vessel candidate selection and stores parent links in the
+output mask during the search. The Python adapter reverses axes and
+associated seed indices, widths or spacings together for ZYX storage.
+Physical distances require only spacing because the direction matrix is
+orthonormal. The centerline caller retains its own exterior convention.
+
 ### Remaining coupling and tradeoffs
+
+- A signed field needs two double volumes during native computation.
+  Large-radius morphology reuses a single distance field for both passes.
+  The public Python operations use SciPy above 128 million voxels. Plan
+  for the memory of the entire grid, including host-side copies.
 
 - Many callers still import the small file utilities through
   `exchange.bundle`. Keep its import path lightweight. A later module split

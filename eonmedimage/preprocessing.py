@@ -157,9 +157,34 @@ def _resample_grid(volume, spatial, shape, order, fill, max_voxels, transform=No
 
 
 def gaussian(volume, sigma_mm):
-    if volume.kind!='intensity' or not np.isfinite(sigma_mm) or sigma_mm<0:
-        raise ValueError('Gaussian requires intensity and nonnegative width')
-    return volume.with_data(ndi.gaussian_filter(volume.data.astype(float),sigma_mm/volume.spatial.spacing))
+    """Smooth intensities with isotropic physical sigma and reflected boundaries."""
+    width = np.asarray(sigma_mm)
+    if (not isinstance(volume, ImageVolume) or volume.kind != "intensity" or width.ndim
+            or width.dtype.kind not in "iuf" or not np.isfinite(width) or width < 0):
+        raise ValueError("Gaussian requires intensity and a finite nonnegative width")
+    with np.errstate(over="ignore"):
+        sigmas = float(width) / volume.spatial.spacing
+    if not np.isfinite(sigmas).all() or np.any(sigmas > 16384):
+        raise ValueError("Gaussian sigma exceeds 16384 voxels on an axis")
+    data = volume.data
+    if data.dtype.kind == "f" and data.dtype.itemsize not in (4, 8):
+        with np.errstate(over="ignore"):
+            data = data.astype(float)
+        if not np.isfinite(data).all():
+            raise ValueError("intensity cannot be represented as finite float64")
+    from .backend import native
+    if native is not None and data.size <= _NATIVE_LIMIT:
+        reverse = data.flags.f_contiguous and not data.flags.c_contiguous
+        if reverse:
+            data, sigmas = data.T, sigmas[::-1]
+        dtype = np.uint8 if data.dtype.kind == "b" else data.dtype.type
+        source = np.require(data, dtype=dtype, requirements=["C", "A"])
+        result = native.gaussian(source, sigmas)
+        if reverse:
+            result = result.T
+    else:
+        result = ndi.gaussian_filter(data, sigmas, output=float, mode="reflect", truncate=4.)
+    return volume.with_data(result)
 
 
 def crop(volume, start, stop):

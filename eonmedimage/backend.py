@@ -2,7 +2,7 @@
 import os
 from importlib import import_module
 
-NATIVE_API_VERSION = 6
+NATIVE_API_VERSION = 7
 
 
 def _load(mode):

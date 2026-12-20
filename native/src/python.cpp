@@ -166,6 +166,9 @@ void bind_sampling(py::module_&);
 void bind_surface(py::module_&);
 void bind_vascular(py::module_&);
 void bind_frangi(py::module_&);
+void bind_gaussian(py::module_&);
+void bind_region_grow(py::module_&);
+void bind_morphology(py::module_&);
 
 PYBIND11_MODULE(_eonmed_native,m) {
     bind_sampling(m);
@@ -173,7 +176,10 @@ PYBIND11_MODULE(_eonmed_native,m) {
     m.def("shift",&shift);
     m.def("stitch",&stitch);
     m.def("laplacian",&laplacian);
-    m.attr("api_version")=6;
+    m.attr("api_version")=7;
+    bind_gaussian(m);
+    bind_region_grow(m);
+    bind_morphology(m);
     bind_frangi(m);
     bind_vascular(m);
     bind_surface(m);

@@ -7,6 +7,9 @@
 #include <eonmed/hysteresis.hpp>
 #include <eonmed/slab.hpp>
 #include <eonmed/resample.hpp>
+#include <eonmed/gaussian.hpp>
+#include <eonmed/region_grow.hpp>
+#include <eonmed/morphology.hpp>
 #include <array>
 
 int main() {
@@ -14,6 +17,17 @@ int main() {
     // A normalized bright line, sampled at one scale, without Python.
     std::array<double,9*9*3> tube{};
     for(int z=0; z<3; ++z) tube[(4*9+4)*3+z] = 1;
+    const eonmed::Shape dims{9,9,3};
+    const eonmed::Vec spacing{.5,.5,2.};
+    std::array<double,9*9*3> smoothed{}, distance{};
+    std::array<std::uint8_t,9*9*3> mask{}, expanded{};
+    eonmed::gaussian<double>(tube, dims, {.5,.5,.125}, smoothed);
+    const eonmed::Shape seeds[] = {{4,4,1}};
+    eonmed::region_grow<double>(smoothed, dims, seeds, .5, 1., mask);
+    eonmed::binary_morphology(mask, dims, spacing, eonmed::Morphology::dilate, .5, expanded);
+    eonmed::distance_map(expanded, dims, spacing, eonmed::DistanceMode::inside, distance);
+    if (std::count(expanded.begin(), expanded.end(), 1)!=15 ||
+        std::abs(distance[(4*9+4)*3+1]-std::sqrt(.5)) > 1e-12) return 16;
     auto response = eonmed::frangi_block(tube,{9,9,3},{4,4,1},{1,1,1},{1,1,1},true,.1);
     if (response.size()!=1 || !(response[0]>.7f && response[0]<.9f)) return 12;
     std::array<std::uint8_t,1> candidate{};

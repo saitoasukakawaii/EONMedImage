@@ -34,7 +34,7 @@ jobs:
       - run: python -m native.bridges.mpr_parity installed-sdk
       - if: runner.os == 'Linux'
         run: python -m pip install "SimpleITK>=2.3,<3" "vtk>=9.2,<10"
-      - run: python -c "from eonmedimage.backend import name, native; assert name=='cpp' and native.api_version==6 and all(callable(getattr(native, k)) for k in ('frangi_block','candidate_mask','project_slab','resample_affine'))"
+      - run: python -c "from eonmedimage.backend import name, native; assert name=='cpp' and native.api_version==7 and all(callable(getattr(native, k)) for k in ('frangi_block','candidate_mask','project_slab','resample_affine','gaussian','region_grow','binary_morphology','distance_transform'))"
         env:
           EONMEDIMAGE_BACKEND: cpp
       - run: python -m pytest -q -rs
@@ -44,7 +44,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           python -m pip install "SimpleITK>=2.3,<3"
-          python -m pytest -q tests/test_vessel_enhancement_io.py
+          python -m pytest -q tests/test_vessel_enhancement_io.py tests/test_native_morphology.py
       - name: Exercise thick slabs and vessel enhancement on synthetic images
         if: runner.os == 'Linux'
         run: |

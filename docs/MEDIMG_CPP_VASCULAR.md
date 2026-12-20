@@ -2,7 +2,7 @@
 
 ## Try the synthetic bifurcation
 
-Use a new demo directory. The optional extension is version 0.6.0 with Python API 6. The main package still defaults to the Python reference. Restart with `EONMEDIMAGE_BACKEND=python` to switch back. The existing C ABI remains version 1.
+Use a new demo directory. The optional extension is version 0.7.0 with Python API 7. The main package still defaults to the Python reference. Restart with `EONMEDIMAGE_BACKEND=python` to switch back. The existing C ABI remains version 1.
 
 ```sh
 python -m pip install '.[gui,geometry,test]'

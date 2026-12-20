@@ -202,9 +202,18 @@ With EONMesh installed, use **Compare cap spacings** or `eonmedimage branch-stud
 
 ## Optional C++20 acceleration and SDK
 
-The [architecture review](docs/architecture.md) covers module boundaries, memory use and numerical contracts. The default installation uses the Python reference implementation. Install `./native` alongside the main package and set `EONMEDIMAGE_BACKEND=cpp` before launch to enable the native kernels, including [3D affine resampling](docs/MEDIMG_CPP.md#volume-resampling), [multiscale 3D vessel enhancement and seeded masks](docs/MEDIMG_CPP.md#vessel-enhancement) and [thick-slab projections](docs/MEDIMG_CPP.md#planar-and-curved-projections). See [MEDIMG-CPP-01–41 status, build and verification](docs/MEDIMG_CPP.md).
+The [architecture review](docs/architecture.md) covers module boundaries, memory use and numerical contracts. The default installation uses the Python reference implementation. Install `./native` alongside the main package and set `EONMEDIMAGE_BACKEND=cpp` before launch to enable the native kernels, including [3D smoothing, region growing, morphology and distance maps](docs/MEDIMG_CPP.md#3d-filters-and-segmentation), [3D affine resampling](docs/MEDIMG_CPP.md#volume-resampling), [multiscale 3D vessel enhancement and seeded masks](docs/MEDIMG_CPP.md#vessel-enhancement) and [thick-slab projections](docs/MEDIMG_CPP.md#planar-and-curved-projections). See [MEDIMG-CPP-01–45 status, build and verification](docs/MEDIMG_CPP.md).
 
-For reviewed skeleton endpoints, multi-target centerlines, physical label sections and contour propagation, see [the vascular walkthrough](docs/MEDIMG_CPP_VASCULAR.md). Rebuild the optional extension for API 6 when upgrading. The standalone C ABI remains at version 1.
+For reviewed skeleton endpoints, multi-target centerlines, physical label sections and contour propagation, see [the vascular walkthrough](docs/MEDIMG_CPP_VASCULAR.md). Rebuild the optional extension for API 7 when upgrading. The standalone C ABI remains at version 1.
+
+Follow the [3D filter and segmentation walkthrough](docs/MEDIMG_IMAGING_13_FILTERS.md) to generate the synthetic input below. Each operation retains the original physical grid.
+
+```sh
+eonmedimage gaussian tubes.npz smooth.npz --sigma-mm 0.8
+eonmedimage segment smooth.npz grown.npz --low 140 --high 600 --seed 0 0 4
+eonmedimage morphology grown.npz closed.npz --operation close --radius-mm 0.8
+eonmedimage distance closed.npz signed.npz --mode signed
+```
 
 [CPP-17–24 surface and SDK guide](docs/MEDIMG_CPP_SURFACES.md) covers fixed-rim wall smoothing, branch clipping, port closure, direct ITK image access and tagged VTP exchange.
 
