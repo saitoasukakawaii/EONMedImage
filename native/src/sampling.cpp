@@ -30,19 +30,19 @@ void visit_volume(const py::array& data, F compute) {
         compute(values, shape);
     };
     auto dtype = data.dtype();
-    if (dtype.equal(py::dtype::of<double>())) run.operator()<double>(data);
-    else if (dtype.equal(py::dtype::of<float>())) run.operator()<float>(data);
-    else if (dtype.equal(py::dtype::of<std::int16_t>())) run.operator()<std::int16_t>(data);
-    else if (dtype.equal(py::dtype::of<std::uint16_t>())) run.operator()<std::uint16_t>(data);
-    else if (dtype.equal(py::dtype::of<std::uint8_t>())) run.operator()<std::uint8_t>(data);
+    if (dtype.equal(py::dtype::of<double>())) run.template operator()<double>(data);
+    else if (dtype.equal(py::dtype::of<float>())) run.template operator()<float>(data);
+    else if (dtype.equal(py::dtype::of<std::int16_t>())) run.template operator()<std::int16_t>(data);
+    else if (dtype.equal(py::dtype::of<std::uint16_t>())) run.template operator()<std::uint16_t>(data);
+    else if (dtype.equal(py::dtype::of<std::uint8_t>())) run.template operator()<std::uint8_t>(data);
     else if constexpr (Exact) {
-        if (dtype.equal(py::dtype::of<std::int8_t>())) run.operator()<std::int8_t>(data);
-        else if (dtype.equal(py::dtype::of<std::int32_t>())) run.operator()<std::int32_t>(data);
-        else if (dtype.equal(py::dtype::of<std::uint32_t>())) run.operator()<std::uint32_t>(data);
-        else if (dtype.equal(py::dtype::of<std::int64_t>())) run.operator()<std::int64_t>(data);
-        else if (dtype.equal(py::dtype::of<std::uint64_t>())) run.operator()<std::uint64_t>(data);
+        if (dtype.equal(py::dtype::of<std::int8_t>())) run.template operator()<std::int8_t>(data);
+        else if (dtype.equal(py::dtype::of<std::int32_t>())) run.template operator()<std::int32_t>(data);
+        else if (dtype.equal(py::dtype::of<std::uint32_t>())) run.template operator()<std::uint32_t>(data);
+        else if (dtype.equal(py::dtype::of<std::int64_t>())) run.template operator()<std::int64_t>(data);
+        else if (dtype.equal(py::dtype::of<std::uint64_t>())) run.template operator()<std::uint64_t>(data);
         else throw std::invalid_argument("unsupported native resampling dtype");
-    } else run.operator()<double>(Array(data));
+    } else run.template operator()<double>(Array(data));
 }
 
 template<class F>
