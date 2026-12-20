@@ -1,6 +1,6 @@
 # Vessel surfaces and optional SDK bridges · CPP-17–24
 
-The default backend is Python. Rebuild the optional extension from this checkout for API 5 (0.5.0). The standalone C ABI remains at 1. The new SDK headers require C++20. Only consumers including the ITK or VTK headers need the corresponding development packages.
+The default backend is Python. Rebuild the optional extension from this checkout for API 6 (0.6.0). The standalone C ABI remains at 1. The new SDK headers require C++20. Only consumers including the ITK or VTK headers need the corresponding development packages.
 
 ## Workbench
 

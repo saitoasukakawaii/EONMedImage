@@ -1,16 +1,14 @@
 """Physical fixed-to-moving registration convention; SimpleITK optional backend."""
 import numpy as np
-from scipy.ndimage import affine_transform
 from .core.image import ImageVolume
+from .preprocessing import _resample_grid
 
 
 def resample_affine(moving,fixed,fixed_to_moving):
     a=np.asarray(fixed_to_moving,float)
     if a.shape!=(4,4) or not np.isfinite(a).all() or not np.allclose(a[3],[0,0,0,1]) or abs(np.linalg.det(a[:3,:3]))<1e-12: raise ValueError('invertible fixed-to-moving LPS affine required')
-    x=np.linalg.inv(moving.spatial.affine)@a@fixed.spatial.affine
-    order=1 if moving.kind=='intensity' else 0
-    data=affine_transform(moving.data.astype(float) if order else moving.data,x[:3,:3],x[:3,3],output_shape=fixed.shape,order=order,mode='constant',cval=0,prefilter=False)
-    return ImageVolume(data,fixed.spatial,moving.kind)
+    return _resample_grid(moving, fixed.spatial, fixed.shape, order=None, fill=0,
+                          max_voxels=fixed.data.size, transform=a)
 
 
 def _image(v):

@@ -34,6 +34,33 @@ inline std::size_t volume_size(Shape shape) {
     return n;
 }
 
+namespace image_detail {
+// Each pair is already multiplied by its axis stride. Callers check the
+// voxel-center domain before building the cell.
+struct Axis {
+    std::size_t lo, hi;
+    double t;
+};
+
+template<bool Magnitude=false, class T>
+inline double trilinear(std::span<const T> data, Axis x, Axis y, Axis z) {
+    auto read=[&](std::size_t i) {
+        double v=double(data[i]);
+        if constexpr (Magnitude) return std::abs(v);
+        return v;
+    };
+    auto along_z=[&](std::size_t i) {
+        return read(i+z.lo)*(1-z.t) + read(i+z.hi)*z.t;
+    };
+    auto along_y=[&](std::size_t i) {
+        return along_z(i+y.lo)*(1-y.t) + along_z(i+y.hi)*y.t;
+    };
+    double value=along_y(x.lo)*(1-x.t) + along_y(x.hi)*x.t;
+    if (!std::isfinite(value)) throw std::invalid_argument("nonfinite sample");
+    return value;
+}
+} // namespace image_detail
+
 // XYZ C order. Host owns voxel memory for the entire call.
 template<class T> class Volume {
     std::span<const T> data;
@@ -48,27 +75,14 @@ public:
 private:
     template<bool Magnitude> double interpolate(Vec p) const {
         if (!finite(p)) throw std::invalid_argument("nonfinite coordinates");
-        Shape base{}, next{};
-        Vec f{};
+        const Shape stride{shape[1]*shape[2], shape[2], 1};
+        image_detail::Axis axis[3];
         for (int k=0;k<3;++k) {
             if (p[k]<0 || p[k]>double(shape[k]-1)) throw std::out_of_range("outside voxel centers");
-            base[k]=std::min(std::size_t(p[k]),shape[k]-1);
-            next[k]=std::min(base[k]+1,shape[k]-1);
-            f[k]=p[k]-double(base[k]);
+            const auto base=std::min(std::size_t(p[k]),shape[k]-1);
+            axis[k]={base*stride[k], std::min(base+1,shape[k]-1)*stride[k], p[k]-double(base)};
         }
-        auto read=[&](std::size_t i) {
-            double v=double(data[i]);
-            if constexpr (Magnitude) return std::abs(v);
-            return v;
-        };
-        auto z=[&](std::size_t x,std::size_t y) {
-            auto i=(x*shape[1]+y)*shape[2];
-            return read(i+base[2])*(1-f[2])+read(i+next[2])*f[2];
-        };
-        auto y=[&](std::size_t x) { return z(x,base[1])*(1-f[1])+z(x,next[1])*f[1]; };
-        double value=y(base[0])*(1-f[0])+y(next[0])*f[0];
-        if (!std::isfinite(value)) throw std::invalid_argument("nonfinite sample");
-        return value;
+        return image_detail::trilinear<Magnitude>(data, axis[0], axis[1], axis[2]);
     }
 };
 

@@ -1,4 +1,4 @@
-# MEDIMG-CPP-01–38 · incremental native migration
+# MEDIMG-CPP-01–41 · incremental native migration
 
 The Python package remains independently installable. The native wheel replaces selected kernels in existing workflows. The standalone SDK also builds without Python or VTK. Both use C++20.
 
@@ -16,7 +16,7 @@ python -m scripts.benchmark_native
 
 In PowerShell set `$env:EONMEDIMAGE_BACKEND = "cpp"` before starting Python or the GUI. Set it to `python` and restart to return to the reference path. The default is `python`. Explicit `cpp` fails if the module is missing. Optional `auto` falls back only for an absent extension. Incompatible API versions, runtime errors and missing dependencies of an installed module surface to the caller. Rebuild the extension after native changes. There is no binary release in this change.
 
-See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 5 (native package 0.5.0). Upgrade with `python -m pip install --upgrade ./native`. Earlier extensions lack one or more imaging kernels and are rejected in both `cpp` and `auto` modes. The standalone C ABI is still version 1.
+See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 6 (native package 0.6.0). Upgrade with `python -m pip install --upgrade ./native`. Earlier extensions lack one or more imaging kernels and are rejected in both `cpp` and `auto` modes. The standalone C ABI is still version 1.
 
 See [surface operations and optional ITK/VTK bridges](MEDIMG_CPP_SURFACES.md) for CPP-17–24.
 
@@ -76,10 +76,82 @@ Each row defines the scope for this increment. Integration means a kernel is cal
 | 32 | Opt-in deployment and rollback instructions | Production release and acceptance pending |
 | 33 | Separable physical Hessian on padded XYZ blocks with per-axis moment correction | Full-volume planning stays in Python |
 | 34 | Symmetric 3 × 3 eigenvalues, polarity filtering and Frangi response in C++20 | Block scheduling and edit history stay in Python |
-| 35 | C++ header consumer, API 5 binding, block parity and timed synthetic comparison | Independent clinical validation and other CPU targets |
+| 35 | C++ header consumer, API 6 binding, block parity and timed synthetic comparison | Independent clinical validation and other CPU targets |
 | 36 | One typed ray sampler for single slices, curved strips and depth profiles | Overlay IDs and geometry metadata stay in Python |
 | 37 | Native MIP, MinIP and mean with coverage, signed peak depth and local tie checks | No new C ABI entry points |
 | 38 | Global six-neighbor hysteresis with optional voxel seeds and constant auxiliary traversal space | Full response volume and mask must fit in memory |
+| 39 | Shared destination-to-source grid for preprocessing and affine registration | Transform estimation stays in SimpleITK |
+| 40 | Typed 3D nearest and trilinear resampling with an axis lookup table for aligned volumes | Cubic interpolation stays in SciPy |
+| 41 | Exact 64-bit labels, reflected grids, singleton axes and installed SDK tests | Resampling has no C ABI entry point |
+
+## Volume resampling
+
+`preprocessing.resample`, `preprocessing.resample_to` and
+`registration.resample_affine` use the same pull transform. This also
+applies to the `resample` CLI and coarse-to-fine image workflows. The
+caller supplies a **fixed-to-moving** LPS affine. The operation samples
+the moving volume at each fixed voxel center. It does not estimate a
+registration. The result has fixed geometry and the moving image kind.
+
+The [C++20 header](../native/include/eonmed/resample.hpp) takes a matrix
+and offset in **voxel units**. For source and destination index-to-LPS
+matrices `S` and `D`, origins `s` and `d`, and a fixed-to-moving map
+`p -> R p + t`, solve `S M = R D` and `S b = R d - s + t`. Then the
+source index is `M i + b`. For a spacing change with identical orientation
+and origin, use the diagonal ratio of destination to source spacing.
+
+```cpp
+#include <eonmed/resample.hpp>
+#include <cstdint>
+
+int main() {
+    using namespace eonmed;
+    // Change slice spacing from 2 mm to 1 mm and preserve both end planes.
+    const AffineGrid grid{{1,1,5}, {{{1,0,0},{0,1,0},{0,0,.5}}}, {0,0,0}, 1e-12};
+    const std::array<std::int16_t,3> source{-50,10,42};
+    std::array<double,5> out{};
+    resample_linear<std::int16_t>(source, {1,1,3}, grid, out, -1000.);
+    return out[1]==-20 && out[3]==26 && out[4]==42 ? 0 : 1;
+}
+```
+
+- Use disjoint input and output buffers, XYZ with Z contiguous. The
+  trilinear output is float64. For masks and labels use
+  `resample_nearest<T>` with input, fill and output of the same type.
+  Segmentation IDs stay in their original integer representation.
+- Points outside the closed voxel-center box receive a constant fill.
+  The tolerance is supplied in source voxels, from zero to 1e−8.
+  Coordinates within tolerance are clipped to the boundary. Half-voxel
+  ties round toward the higher source index, even under reflection.
+- For separable axes up to 65,536 entries the kernel tabulates neighbor
+  offsets per axis. Oblique grids use direct coordinate evaluation.
+  Neither path constructs a destination-sized array of 3D coordinates.
+  The binding releases the GIL and caps a native result at 128 million
+  voxels. The public API still checks its own voxel budget first.
+- Python handles order 3, nearest sampling of unusual floating-point
+  storage types and explicitly authorized larger outputs. In these cases
+  the Python reference can run with the C++ backend selected.
+
+### Synthetic resampling benchmark
+
+Run `python -m scripts.benchmark_resampling`. The input is a transposed
+161 × 161 × 31 synthetic crossing with 0.4 × 0.4 × 0.8 mm spacing. The
+spacing case returns 161 × 161 × 61 voxels. The rigid case includes
+rotation, translation and out-of-bounds fill. Each timing is the median
+of five calls after warmup on Windows x64 with MSVC Release, Python
+3.13.15, NumPy 2.5.5 and SciPy 1.18.1.
+
+| Operation | Python | C++ | Result check |
+| --- | ---: | ---: | --- |
+| Isotropic int16 intensity | 132.47 ms | 34.59 ms | Zero maximum absolute difference |
+| Oblique int16 intensity | 126.44 ms | 40.85 ms | Maximum absolute difference 1.71e−13 |
+| Isotropic uint64 labels | 20.33 ms | 18.06 ms | Identical IDs |
+| Oblique uint64 labels | 122.74 ms | 32.94 ms | Identical IDs |
+
+The previous SciPy spacing implementation took 130.46 ms on the same
+intensity volume. Timings include creation of the immutable result.
+The label test includes distinct values above 2⁶³. Performance depends
+on data layout, geometry and hardware.
 
 ## Planar and curved projections
 

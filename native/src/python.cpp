@@ -173,7 +173,7 @@ PYBIND11_MODULE(_eonmed_native,m) {
     m.def("shift",&shift);
     m.def("stitch",&stitch);
     m.def("laplacian",&laplacian);
-    m.attr("api_version")=5;
+    m.attr("api_version")=6;
     bind_frangi(m);
     bind_vascular(m);
     bind_surface(m);

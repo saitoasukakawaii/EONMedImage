@@ -18,7 +18,7 @@ flowchart TD
     IO --> Core
     Workflows --> Ref["NumPy / SciPy reference"]
     Workflows --> Backend["Process backend selection"]
-    Backend --> Binding["pybind11 extension, API 5"]
+    Backend --> Binding["pybind11 extension, API 6"]
     Binding --> Native["C++20 headers"]
     SDK["C++ host"] --> Native
     ABI["Existing C ABI 1 operations"] --> Native
@@ -41,6 +41,7 @@ was found in either top-level graph.
 | Single-view sampling had three implementations. Each view could copy the same transposed source, and the inspector could disagree with the displayed boundary pixel. | MPR and CPR supply geometry to [one sampler](../eonmedimage/slab.py). It prepares a source once and preserves the order of operations for each pixel and its profile. | Tests cover oblique corners, float16 inputs, floating binary masks, reflected axes and full uint64 label IDs. |
 | Thick slabs transferred every depth to NumPy. A remote intensity outlier could give the wrong peak depth and overlay. | [Fuse sampling and projection](../native/include/eonmed/slab.hpp) and check ambiguous extrema against the local interpolation weights. | Compare both backends on 513 depths, partial coverage, exact label provenance and both signs of a distant outlier. |
 | Two global propagations and validation of already-boolean arrays increased peak memory during seed edits. | [Six-connected C++ traversal](../native/include/eonmed/hysteresis.hpp) uses the output as workspace. Boolean masks retain the immutable copy without redundant membership tests. | Randomized SciPy comparisons, seams at 64 and 128 voxels and a 250,000-voxel chain exercise connectivity and stack safety. |
+| Preprocessing and affine registration computed different index maps. Roundoff could discard boundary planes and conversion to double could corrupt large labels. | Both use [one physical pull map and typed resampling](MEDIMG_CPP.md#volume-resampling). Extension loading is local to eligible operations. | Identity on a reflected grid, anisotropic spacing changes, exact uint64 fill, oblique labels, singleton slices and coarse localization are tested on both backends. |
 
 The `--version` command loaded 596 modules before these changes and 228
 afterwards on Windows with Python 3.13. The tests enforce which stacks stay
@@ -51,6 +52,8 @@ Run the focused checks from the checkout with the native package installed.
 python -m pytest -q tests/test_cli_imports.py tests/test_image_primitives.py tests/test_native_vessel_enhancement.py tests/test_vessel_enhancement_physics.py tests/test_native_candidate_mask.py tests/test_native_slab_projection.py tests/test_reformat_sampling.py
 python -m scripts.benchmark_enhancement
 python -m scripts.benchmark_projections
+python -m pytest -q tests/test_native_resampling.py
+python -m scripts.benchmark_resampling
 ```
 
 ### Sampling and segmentation boundaries
@@ -77,6 +80,10 @@ include the same headers independently of the pybind11 module.
 - The AI model contract explicitly canonicalizes little-endian bytes.
   Image and edit-session identities preserve the original dtype byte order.
   Merging these without a versioned migration could invalidate existing evidence.
+- Corrected border coverage and floating-point evaluation order may change
+  the byte fingerprint of a resampled volume. Use the same backend when
+  replaying a workflow. Recompute affected cached predictions and evidence
+  from their original inputs if an identity check fails.
 - Vessel enhancement processes blocks but still allocates full response and
   scale volumes. Six-neighbor candidate selection uses a global mask because
   connected components can cross tile boundaries. Large inputs may require

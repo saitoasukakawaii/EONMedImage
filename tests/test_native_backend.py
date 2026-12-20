@@ -19,10 +19,10 @@ def test_backend_selection(monkeypatch):
         backend._load("cpp")
     with pytest.raises(ValueError):
         backend._load("wrong")
-    for version in (3, 4, 99):
+    for version in (3, 4, 5, 99):
         monkeypatch.setattr(backend,"import_module",lambda _:SimpleNamespace(api_version=version))
         for mode in ("auto", "cpp"):
-            with pytest.raises(ImportError,match="Incompatible.*API 5"):
+            with pytest.raises(ImportError,match="Incompatible.*API 6"):
                 backend._load(mode)
 
 

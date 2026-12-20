@@ -34,7 +34,7 @@ jobs:
       - run: python -m native.bridges.mpr_parity installed-sdk
       - if: runner.os == 'Linux'
         run: python -m pip install "SimpleITK>=2.3,<3" "vtk>=9.2,<10"
-      - run: python -c "from eonmedimage.backend import name, native; assert name=='cpp' and native.api_version==5 and all(callable(getattr(native, k)) for k in ('frangi_block','candidate_mask','project_slab'))"
+      - run: python -c "from eonmedimage.backend import name, native; assert name=='cpp' and native.api_version==6 and all(callable(getattr(native, k)) for k in ('frangi_block','candidate_mask','project_slab','resample_affine'))"
         env:
           EONMEDIMAGE_BACKEND: cpp
       - run: python -m pytest -q -rs

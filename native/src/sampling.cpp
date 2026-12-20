@@ -1,4 +1,5 @@
 #include <eonmed/slab.hpp>
+#include <eonmed/resample.hpp>
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h>
 
@@ -14,10 +15,10 @@ void check_points(const Array& a) {
         throw std::invalid_argument("expected aligned coordinate triples");
 }
 
-// Keep dtype dispatch and Python buffer lifetimes in one place. The callback
-// borrows only plain spans, pointers and dimensions while the GIL is released.
-template<class F>
-void with_volume(const py::array& data, F compute) {
+// Scan lines can convert uncommon scalar types to double. A nearest
+// resampling must preserve every bit of an integer segmentation ID.
+template<bool Exact, class F>
+void visit_volume(const py::array& data, F compute) {
     if (data.ndim()!=3 || !(data.flags() & py::array::c_style))
         throw std::invalid_argument("expected contiguous xyz volume");
     Shape shape{std::size_t(data.shape(0)), std::size_t(data.shape(1)), std::size_t(data.shape(2))};
@@ -26,16 +27,62 @@ void with_volume(const py::array& data, F compute) {
         if (reinterpret_cast<std::uintptr_t>(raw)%alignof(T))
             throw std::invalid_argument("unaligned volume");
         std::span<const T> values(raw, std::size_t(src.size()));
-        py::gil_scoped_release release;
         compute(values, shape);
     };
     auto dtype = data.dtype();
-    if (dtype.is(py::dtype::of<double>())) run.operator()<double>(data);
-    else if (dtype.is(py::dtype::of<float>())) run.operator()<float>(data);
-    else if (dtype.is(py::dtype::of<std::int16_t>())) run.operator()<std::int16_t>(data);
-    else if (dtype.is(py::dtype::of<std::uint16_t>())) run.operator()<std::uint16_t>(data);
-    else if (dtype.is(py::dtype::of<std::uint8_t>())) run.operator()<std::uint8_t>(data);
-    else run.operator()<double>(Array(data));
+    if (dtype.equal(py::dtype::of<double>())) run.operator()<double>(data);
+    else if (dtype.equal(py::dtype::of<float>())) run.operator()<float>(data);
+    else if (dtype.equal(py::dtype::of<std::int16_t>())) run.operator()<std::int16_t>(data);
+    else if (dtype.equal(py::dtype::of<std::uint16_t>())) run.operator()<std::uint16_t>(data);
+    else if (dtype.equal(py::dtype::of<std::uint8_t>())) run.operator()<std::uint8_t>(data);
+    else if constexpr (Exact) {
+        if (dtype.equal(py::dtype::of<std::int8_t>())) run.operator()<std::int8_t>(data);
+        else if (dtype.equal(py::dtype::of<std::int32_t>())) run.operator()<std::int32_t>(data);
+        else if (dtype.equal(py::dtype::of<std::uint32_t>())) run.operator()<std::uint32_t>(data);
+        else if (dtype.equal(py::dtype::of<std::int64_t>())) run.operator()<std::int64_t>(data);
+        else if (dtype.equal(py::dtype::of<std::uint64_t>())) run.operator()<std::uint64_t>(data);
+        else throw std::invalid_argument("unsupported native resampling dtype");
+    } else run.operator()<double>(Array(data));
+}
+
+template<class F>
+void with_volume(const py::array& data, F compute) {
+    visit_volume<false>(data, [&](auto values, Shape shape) {
+        py::gil_scoped_release release;
+        compute(values, shape);
+    });
+}
+
+py::array resample_affine(const py::array& data, Shape output_shape, Matrix matrix,
+                          Vec offset, int order, py::object fill, double tolerance) {
+    const AffineGrid grid{output_shape, matrix, offset, tolerance};
+    const auto size = grid.checked_size();
+    if (size > 128000000 || (order != 0 && order != 1))
+        throw std::invalid_argument("invalid native resampling size or order");
+    py::array result;
+    visit_volume<true>(data, [&]<class T>(std::span<const T> values, Shape shape) {
+        if (volume_size(shape) != values.size()) throw std::invalid_argument("invalid source size");
+        if (order == 0) {
+            const T background = fill.cast<T>();
+            py::array_t<T> out(output_shape);
+            std::span<T> dst(out.mutable_data(), size);
+            {
+                py::gil_scoped_release release;
+                resample_nearest(values, shape, grid, dst, background);
+            }
+            result = std::move(out);
+        } else {
+            const double background = fill.cast<double>();
+            py::array_t<double> out(output_shape);
+            std::span<double> dst(out.mutable_data(), size);
+            {
+                py::gil_scoped_release release;
+                resample_linear(values, shape, grid, dst, background);
+            }
+            result = std::move(out);
+        }
+    });
+    return result;
 }
 
 py::array_t<double> linear(const py::array& data, const Array& coordinates) {
@@ -120,6 +167,9 @@ py::tuple project_slab(const py::array& data, const Array& a, const Array& d, co
 } // namespace
 
 void bind_sampling(py::module_& m) {
+    m.def("resample_affine", &resample_affine, py::arg("data").noconvert(),
+          py::arg("shape"), py::arg("matrix"), py::arg("offset"), py::arg("order"),
+          py::arg("fill"), py::arg("tolerance"));
     m.def("linear", &linear);
     m.def("scan", &scan);
     m.def("project_slab", &project_slab);

@@ -6,6 +6,7 @@
 #include <eonmed/frangi.hpp>
 #include <eonmed/hysteresis.hpp>
 #include <eonmed/slab.hpp>
+#include <eonmed/resample.hpp>
 #include <array>
 
 int main() {
@@ -25,6 +26,12 @@ int main() {
     auto peak = mip(sampler, {3,4,1}, {1,0,0});
     if (peak.intensity!=1 || peak.peak_offset_mm!=1 || peak.valid_count!=5) return 14;
     std::array<double,6> values{0,1,2,3,4,5};
+    // Halve the first voxel spacing while preserving both endpoint planes.
+    eonmed::AffineGrid target{{5,2,1}, identity, {0,0,0}, 1e-12};
+    target.matrix[0][0] = .5;
+    std::array<double,10> fine{};
+    eonmed::resample_linear<double>(values, {3,2,1}, target, fine, -1000.);
+    if (fine[2]!=1. || fine[9]!=5.) return 15;
     eonmed::Volume<double> volume(values,{3,2,1});
     if (volume.linear({1.5,.5,0})!=3.5) return 2;
     eonmed::Tree tree({{{0,0,0},{2,2,0}},{{4,4,0},{5,5,0}}});

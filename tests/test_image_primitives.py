@@ -82,6 +82,7 @@ def test_metadata_helpers_do_not_pull_in_editor_geometry_or_native_backend():
 import sys
 from eonmedimage.io import volume_exchange
 from eonmedimage.exchange.bundle import digest, dump_json
+from eonmedimage.preprocessing import crop, gaussian
 for name in ("label_editor", "backend", "slab", "reconstruction"):
     assert "eonmedimage." + name not in sys.modules, name
 """], check=True)
