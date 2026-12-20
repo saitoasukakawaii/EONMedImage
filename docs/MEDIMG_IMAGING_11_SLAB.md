@@ -83,8 +83,9 @@ The slab spans half the thickness on each side. Each half uses
 `ceil(half_thickness / requested_step)` equal intervals. Both faces and zero
 depth are sampled. The CLI reports actual spacing, which can be smaller than
 requested. Each ray is limited to 513 samples, with up to 64 million samples
-across all views. The implementation processes batches of rays and uses the
-existing native scan kernel when enabled. The standalone C ABI is unchanged.
+across all views. The [native backend](MEDIMG_CPP.md#planar-and-curved-projections)
+reduces each ray in C++ and returns intensity, coverage and peak location.
+The inspector still requests a complete depth profile. The standalone C ABI is unchanged.
 
 Projected NPZ files use schema version 2 and retain the original center-plane
 mapping. Their additional arrays are listed below.
@@ -103,7 +104,9 @@ arithmetic mean of available samples and a center-plane label only where
 `center_valid` is true. MIP and MinIP use the nearest integer label at the
 selected sample. Numerically tied extrema prefer the closest depth to zero,
 then the negative side. A float64 roundoff tolerance accounts for cancellation
-in signed images. The inspector reports the center point as `lps_mm` and the
+in signed images. For ambiguous peaks the sampler checks the local weighted
+absolute intensities, preventing distant outliers from erasing distinct peaks.
+The inspector reports the center point as `lps_mm` and the
 selected sample as `peak_lps_mm`, which is null for mean or empty rays.
 
 This workflow is for research visualization. Coarse sampling can miss narrow

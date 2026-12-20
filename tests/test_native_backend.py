@@ -19,9 +19,11 @@ def test_backend_selection(monkeypatch):
         backend._load("cpp")
     with pytest.raises(ValueError):
         backend._load("wrong")
-    monkeypatch.setattr(backend,"import_module",lambda _:SimpleNamespace(api_version=99))
-    with pytest.raises(ImportError,match="Incompatible"):
-        backend._load("auto")
+    for version in (3, 4, 99):
+        monkeypatch.setattr(backend,"import_module",lambda _:SimpleNamespace(api_version=version))
+        for mode in ("auto", "cpp"):
+            with pytest.raises(ImportError,match="Incompatible.*API 5"):
+                backend._load(mode)
 
 
 @pytest.fixture
@@ -51,8 +53,7 @@ def test_reformat_parity(cpp,overlay,projection):
         projection=projection, slab_thickness_mm=6.5, slab_step_mm=.5)
     def run(impl):
         # Deliberately split through an output row in the native run.
-        with (patch.object(mpr,"native",impl), patch.object(cpr,"native",impl),
-              patch.object(paths,"native",impl), patch.object(slab, "native", impl),
+        with (patch.object(paths,"native",impl), patch.object(slab, "native", impl),
               patch.object(slab, "_TILE_SAMPLES", 4096 if impl else slab._TILE_SAMPLES)):
             return (mpr.reformat(a,path.points[0],half_width_mm=9,pixel_step_mm=.25,
                                  basis_lps=mpr.rotation_basis([13,2,31]),overlay=labels,**options),
@@ -137,7 +138,7 @@ def test_simpleitk_round_trip(cpp,tmp_path):
     loaded=read_volume(path)
     assert grid.same(loaded.spatial)
     def run(src,impl):
-        with patch.object(mpr,"native",impl):
+        with patch.object(slab,"native",impl):
             return mpr.reformat(src,grid.world([4,5,6]),half_width_mm=3,pixel_step_mm=.25)
     ref,actual=run(image,None),run(loaded,cpp)
     np.testing.assert_array_equal(actual["valid"],ref["valid"])

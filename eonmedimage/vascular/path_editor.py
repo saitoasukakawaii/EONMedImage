@@ -4,8 +4,7 @@ from uuid import uuid4
 
 import numpy as np
 
-from ..core.image import ImageVolume
-from ..label_editor import fingerprint
+from ..core.image import ImageVolume, fingerprint
 from ..segmentation import seed_index
 from ..surface_preview import reconstruct
 from .paths import image_paths

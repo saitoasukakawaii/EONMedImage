@@ -4,8 +4,6 @@ import math
 from pathlib import Path
 
 import numpy as np
-from ..backend import native
-from scipy.ndimage import map_coordinates
 
 from .. import slab
 from ..core.image import ImageVolume
@@ -102,40 +100,12 @@ def curved_reformat(image, path, *, half_width_mm, sample_step_mm, station_step_
               'source_vertex_index': vertices, 'intensity': np.full(shape, np.nan),
               'valid': np.zeros(shape, bool)}
     if overlay is not None:
-        result['overlay'] = np.zeros(shape, dtype=overlay.data.dtype)
+        result['overlay'] = slab.overlay_array(shape, overlay)
     if depths is not None:
         views = ((origins, *_view_axes(angle, u, v)) for angle in angles)
         return slab.project(result, image, overlay, projection, depths, views)
-    hi = np.asarray(image.shape)-1
-    # Tolerate only inverse-affine roundoff at the voxel-center boundary.
-    tol = 64*np.finfo(float).eps*max(1.,float(np.max(hi)))
-    for i, angle in enumerate(np.deg2rad(angles)):
-        direction = np.cos(angle)*u + np.sin(angle)*v
-        if native is not None and overlay is None:
-            result["intensity"][i],result["valid"][i] = native.scan(
-                np.require(image.data,requirements=["C","A"]),origins,direction,offsets,
-                image.spatial.origin,np.linalg.inv(image.spatial.matrix),tol)
-            continue
-        world = origins[:,None,:] + offsets[None,:,None]*direction[:,None,:]
-        ijk = image.spatial.index(world)
-        if not np.isfinite(ijk).all():
-            raise ValueError('nonfinite CPR image coordinates')
-        valid = np.all((ijk >= -tol)&(ijk <= hi+tol),axis=-1)
-        coords = np.clip(ijk[valid],0,hi)
-        result['valid'][i] = valid
-        if len(coords):
-            if native is not None:
-                samples = native.linear(np.require(image.data,requirements=["C","A"]),coords)
-            else:
-                samples = map_coordinates(image.data,coords.T,order=1,output=np.float64,
-                                          mode="nearest",prefilter=False)
-            if not np.isfinite(samples).all():
-                raise ValueError('nonfinite CPR intensity samples')
-            result['intensity'][i,valid] = samples
-            if overlay is not None:
-                nearest = slab.nearest_label_indices(coords, hi, tol)
-                result['overlay'][i,valid] = overlay.data[tuple(nearest.T)]
-    return result
+    views = ((origins, _view_axes(angle, u, v)[0]) for angle in angles)
+    return slab.single_planes(result, image, overlay, views, offsets)
 
 
 def pixel_ray(result, view, station, offset):

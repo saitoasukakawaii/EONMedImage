@@ -11,7 +11,7 @@ import zlib
 
 import numpy as np
 
-from ..label_editor import fingerprint
+from ..core.image import fingerprint
 from ..reconstruction import _closed_vertex_links, to_vtk, from_vtk
 from ..surface_preview import reconstruct
 

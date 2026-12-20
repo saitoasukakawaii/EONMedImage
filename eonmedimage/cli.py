@@ -6,12 +6,6 @@ import sys
 from zipfile import BadZipFile
 from . import __version__
 from .io.volume import read_volume,write_volume
-from .io.dicom import list_series,read_series
-from .segmentation import threshold,region_grow
-from .preprocessing import resample,gaussian
-from .reconstruction import mask_to_surface,write_obj,write_vtp,clip_plane
-from .vascular.paths import image_paths
-from .exchange.bundle import export_bundle,check_bundle,dump_json,port_geometry
 
 
 def _json(path): return json.loads(Path(path).read_text(encoding='utf-8'))
@@ -130,15 +124,21 @@ def main(argv=None):
             from .vascular.section_profile import measure_spec
             report=measure_spec(args.spec,args.output)
             print(json.dumps({'stations':len(report['stations']),'valid_stations':sum(x['status']=='ok' for x in report['stations'])})); return 0
-        if c=='dicom-list': print(json.dumps(list_series(args.directory),indent=2)); return 0
-        if c=='dicom-import': write_volume(read_series(args.directory,args.series_uid),args.output); return 0
+        if c=='dicom-list':
+            from .io.dicom import list_series
+            print(json.dumps(list_series(args.directory),indent=2)); return 0
+        if c=='dicom-import':
+            from .io.dicom import read_series
+            write_volume(read_series(args.directory,args.series_uid),args.output); return 0
         if c=='inspect':
             v=read_volume(args.input); print(json.dumps({**v.spatial.to_dict(),'shape':v.shape,'range':[float(v.data.min()),float(v.data.max())]},indent=2)); return 0
         if c=='resample':
+            from .preprocessing import resample, gaussian
             v=read_volume(args.input,args.kind)
             if args.sigma_mm is not None: v=gaussian(v,args.sigma_mm)
             write_volume(resample(v,args.spacing),args.output); return 0
         if c=='segment':
+            from .segmentation import threshold, region_grow
             v=read_volume(args.input); mask=region_grow(v,args.seed,args.low,args.high) if args.seed else threshold(v,args.low,args.high)
             write_volume(mask,args.output); return 0
         if c in ('surface-export','surface-verify'):
@@ -157,12 +157,15 @@ def main(argv=None):
                                   border_labels=[r['label'] for r in report['layers'] if r['touches_border']])))
             return 0
         if c=='surface':
+            from .reconstruction import mask_to_surface, write_obj, write_vtp
             s=mask_to_surface(read_volume(args.mask,'mask'))
             if args.output.lower().endswith('.obj'): write_obj(s,args.output)
             elif args.output.lower().endswith('.vtp'): write_vtp(s,args.output)
             else: raise ValueError('surface output must be OBJ or VTP')
             print(json.dumps(s.quality(),indent=2)); return 0
         if c=='paths':
+            from .vascular.paths import image_paths
+            from .exchange.bundle import dump_json
             paths=image_paths(read_volume(args.mask,'mask'),args.source,args.target)
             dump_json(args.output,{'coordinate_system':'LPS','units':'mm','paths':[{'points':x.points.tolist(),'radii_mm':x.radii.tolist()} for x in paths]}); return 0
         if c=='branch-bundle':
@@ -185,11 +188,15 @@ def main(argv=None):
             print(json.dumps(report,indent=2,allow_nan=False))
             return 0 if report['selected_index'] is not None else 2
         if c in ('bundle','openings'):
+            from .exchange.bundle import export_bundle, port_geometry
+            from .reconstruction import mask_to_surface, clip_plane
             spec=_json(args.spec); s=mask_to_surface(read_volume(args.mask,'mask'))
             for plane in spec['cuts']: s=clip_plane(s,plane['origin_mm'],plane['keep_normal'])
             if c=='openings': print(json.dumps(port_geometry(s),indent=2)); return 0
             export_bundle(args.output,s,spec['ports'],tolerance_mm=spec.get('tolerance_mm',1.),max_volume_mm3=spec.get('max_volume_mm3',1.),provenance=['marching_cubes','plane_clip'],wall_thickness_mm=spec.get('wall_thickness_mm'),wall_layers=spec.get('wall_layers',1),include_vtp=spec.get('include_vtp',False)); return 0
-        if c=='check': print(json.dumps(check_bundle(args.directory),indent=2)); return 0
+        if c=='check':
+            from .exchange.bundle import check_bundle
+            print(json.dumps(check_bundle(args.directory),indent=2)); return 0
         if c=='phantom':
             from .phantoms import tube
             dest=Path(args.output); dest.mkdir(parents=True,exist_ok=False)

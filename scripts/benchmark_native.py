@@ -10,7 +10,7 @@ from unittest.mock import patch
 import numpy as np
 import _eonmed_native as cpp
 
-from eonmedimage import ImageVolume, mpr, label_editor
+from eonmedimage import ImageVolume, mpr, slab, label_editor
 from eonmedimage.vascular import track_quality
 from eonmedimage.vascular.section_explorer import Explorer
 from eonmedimage.vascular.section_track import SectionTrack
@@ -41,7 +41,7 @@ def equal(a,b):
 def main():
     report = dict(platform=platform.platform(),python=platform.python_version(),numpy=np.__version__)
     image = ImageVolume(np.random.default_rng(27).normal(size=(128,128,128)).astype(np.float32))
-    report["mpr_3x257x257"] = compare(mpr, lambda:mpr.reformat(
+    report["mpr_3x257x257"] = compare(slab, lambda:mpr.reformat(
         image,[63,63,63],half_width_mm=64,pixel_step_mm=.5,basis_lps=mpr.rotation_basis([10,5,35])
         )["intensity"],lambda x,y:np.testing.assert_allclose(x,y,atol=1e-12,rtol=1e-12))
     labels = image.with_data(np.zeros(image.shape,np.uint8),"label")

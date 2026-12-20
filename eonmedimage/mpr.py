@@ -4,8 +4,6 @@ import math
 from pathlib import Path
 
 import numpy as np
-from .backend import native
-from scipy.ndimage import map_coordinates
 from scipy.spatial.transform import Rotation
 
 from . import slab
@@ -99,56 +97,23 @@ def reformat(image, center_lps_mm, *, half_width_mm, pixel_step_mm,
               "pixel_to_lps": affine, "center_lps_mm": center,
               "offset_mm": off, "view_names": np.asarray(names)}
     if overlay is not None:
-        result["overlay"] = np.zeros(shape, dtype=overlay.data.dtype)
+        result["overlay"] = slab.overlay_array(shape, overlay)
     for i, (u, v, normal) in enumerate(axes):
         affine[i,:3,:3] = np.column_stack((u*step, v*step, normal))
         affine[i,:3,3] = center+off[0]*(u+v)
     if not np.isfinite(affine).all():
         raise ValueError("nonfinite MPR coordinates")
+    rows = (side, 3)
+    indices = np.arange(-n, n+1)
     if depths is not None:
-        rows = (side, 3)
         # Use the stored pixel vectors in the same order as the inspector.
-        indices = np.arange(-n, n+1)
         views = ((center + indices[:, None]*a[:3,1], np.broadcast_to(a[:3,0], rows),
                   np.broadcast_to(a[:3,2], rows)) for a in affine)
         return slab.project(result, image, overlay, projection, depths, views, column_offsets=indices)
-    # scipy.ndimage does not implement every floating-point storage type.
-    samples_source = image.data
-    if samples_source.dtype.kind == "f" and samples_source.dtype.itemsize not in (4,8):
-        with np.errstate(over="ignore", invalid="ignore"):
-            samples_source = samples_source.astype(np.float64)
-        if not np.isfinite(samples_source).all():
-            raise ValueError("intensity cannot be represented as finite float64")
-    hi = np.asarray(image.shape)-1
-    tol = 64*np.finfo(float).eps*max(1., float(np.max(hi)))
-    for i, (u,v,_) in enumerate(axes):
-        if native is not None and overlay is None:
-            columns = center + off[:,None]*u
-            samples, inside = native.scan(np.require(samples_source,requirements=["C","A"]),
-                columns,np.broadcast_to(v,columns.shape),off,image.spatial.origin,
-                np.linalg.inv(image.spatial.matrix),tol)
-            intensity[i],valid[i] = samples.T,inside.T
-            continue
-        world = center+off[None,:,None]*u+off[:,None,None]*v
-        ijk = image.spatial.index(world)
-        if not np.isfinite(ijk).all():
-            raise ValueError("nonfinite MPR coordinates")
-        keep = np.all((ijk >= -tol) & (ijk <= hi+tol), axis=-1)
-        valid[i] = keep
-        coords = np.clip(ijk[keep], 0, hi)
-        if len(coords):
-            if native is not None:
-                samples = native.linear(np.require(samples_source,requirements=["C","A"]),coords)
-            else:
-                samples = map_coordinates(samples_source,coords.T,order=1,output=np.float64,
-                                          mode="nearest",prefilter=False)
-            if not np.isfinite(samples).all():
-                raise ValueError("nonfinite MPR intensity")
-            intensity[i,keep] = samples
-            if overlay is not None:
-                nearest = slab.nearest_label_indices(coords, hi, tol)
-                result["overlay"][i,keep] = overlay.data[tuple(nearest.T)]
-    return result
+    # Scan down each column. Keep the same order of additions as _pixel_ray.
+    views = ((center + indices[:, None]*a[:3,0], np.broadcast_to(a[:3,1], rows))
+             for a in affine)
+    return slab.single_planes(result, image, overlay, views, indices, transpose=True)
 
 
 def _pixel_ray(result, view, row, column):
@@ -157,10 +122,12 @@ def _pixel_ray(result, view, row, column):
            for i,n in zip(at,result["valid"].shape)):
         raise ValueError("MPR pixel index outside grid")
     a = result["pixel_to_lps"][view]
-    if "projection" not in result:
-        return (a @ [column, row, 0., 1.])[:3], a[:3,2]
     mid = len(result["offset_mm"]) // 2
-    point = result["center_lps_mm"] + (row-mid)*a[:3,1] + (column-mid)*a[:3,0]
+    center = result["center_lps_mm"]
+    if "projection" in result:
+        point = center + (row-mid)*a[:3,1] + (column-mid)*a[:3,0]
+    else:
+        point = center + (column-mid)*a[:3,0] + (row-mid)*a[:3,1]
     return point, a[:3,2]
 
 

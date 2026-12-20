@@ -1,4 +1,4 @@
-# MEDIMG-CPP-01–32 · incremental native migration
+# MEDIMG-CPP-01–38 · incremental native migration
 
 The Python package remains independently installable. The native wheel replaces selected kernels in existing workflows. The standalone SDK also builds without Python or VTK. Both use C++20.
 
@@ -16,7 +16,7 @@ python -m scripts.benchmark_native
 
 In PowerShell set `$env:EONMEDIMAGE_BACKEND = "cpp"` before starting Python or the GUI. Set it to `python` and restart to return to the reference path. The default is `python`. Explicit `cpp` fails if the module is missing. Optional `auto` falls back only for an absent extension. Incompatible API versions, runtime errors and missing dependencies of an installed module surface to the caller. Rebuild the extension after native changes. There is no binary release in this change.
 
-See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 3 (native package 0.3.0). Upgrade with `python -m pip install --upgrade ./native`. The standalone C ABI is still version 1.
+See [vascular examples and verification](MEDIMG_CPP_VASCULAR.md) for CPP-13–16. The extension requires API 5 (native package 0.5.0). Upgrade with `python -m pip install --upgrade ./native`. Earlier extensions lack one or more imaging kernels and are rejected in both `cpp` and `auto` modes. The standalone C ABI is still version 1.
 
 See [surface operations and optional ITK/VTK bridges](MEDIMG_CPP_SURFACES.md) for CPP-17–24.
 
@@ -74,6 +74,171 @@ Each row defines the scope for this increment. Integration means a kernel is cal
 | 30 | Linux and Windows CI definitions | macOS qualification |
 | 31 | Native source wheel build and SDK install | Signed platform artifacts |
 | 32 | Opt-in deployment and rollback instructions | Production release and acceptance pending |
+| 33 | Separable physical Hessian on padded XYZ blocks with per-axis moment correction | Full-volume planning stays in Python |
+| 34 | Symmetric 3 × 3 eigenvalues, polarity filtering and Frangi response in C++20 | Block scheduling and edit history stay in Python |
+| 35 | C++ header consumer, API 5 binding, block parity and timed synthetic comparison | Independent clinical validation and other CPU targets |
+| 36 | One typed ray sampler for single slices, curved strips and depth profiles | Overlay IDs and geometry metadata stay in Python |
+| 37 | Native MIP, MinIP and mean with coverage, signed peak depth and local tie checks | No new C ABI entry points |
+| 38 | Global six-neighbor hysteresis with optional voxel seeds and constant auxiliary traversal space | Full response volume and mask must fit in memory |
+
+## Planar and curved projections
+
+The Python workflows construct the view geometry once. The
+[binding](../native/src/sampling.cpp) dispatches float64, float32, int16,
+uint16 and uint8 inputs to a common [C++20 sampler](../native/include/eonmed/slab.hpp).
+The default Python backend uses SciPy. Both preserve the closed voxel-center
+domain and support arbitrary finite signed depth offsets for a profile.
+
+```cpp
+#include <eonmed/slab.hpp>
+
+int main() {
+    using namespace eonmed;
+    const std::array<std::int16_t,5> line{8,20,4,20,7};
+    const Matrix inverse{{{1,0,0},{0,1,0},{0,0,.5}}};
+    RaySampler<std::int16_t> rays(line, {1,1,5}, {0,0,0}, inverse, 1e-12);
+    const std::array<double,5> offsets{0,-2,2,-4,4};
+    const SlabProjection mip(offsets, Projection::mip, 0.);
+    auto p = mip(rays, {0,0,4}, {0,0,1});
+    return p.intensity==20 && p.peak_offset_mm==-2 && p.valid_count==5 ? 0 : 1;
+}
+```
+
+Supply a physical origin, inverse spacing-direction matrix and index-space
+boundary tolerance. Keep the XYZ voxels alive for the sampler lifetime.
+The depth schedule starts at zero, followed by negative and positive pairs
+of increasing radius, with 3 to 513 samples in total. Use a unit LPS normal
+so that offsets are in mm. For signed sources pass the smaller magnitude
+of the two extremes on opposite sides of zero as the last constructor
+argument. For one-sided data or means use zero.
+
+The sampler keeps up to 513 doubles per ray and never returns a depth
+stack for a projection. The closest numerically tied peak wins, with
+negative depth first at equal distances. Where opposite signs could
+cancel, the tie bound uses the trilinear interpolation of absolute source
+intensities at the two competing positions. A mean uses normalized samples
+and compensated summation. Empty rays have zero count and NaN intensity.
+Peak depth is NaN for means and empty rays. The Python workflow looks up
+labels at the chosen depth, or at a supported center for the mean.
+
+## Vessel enhancement
+
+The [interactive viewer and CLI](MEDIMG_IMAGING_12_VESSEL_ENHANCEMENT.md)
+share one implementation of scale selection, ROI bounds, memory limits and
+seeded hysteresis. With `EONMEDIMAGE_BACKEND=cpp` a single call per scale
+and block performs the derivatives, eigenvalue calculation and scoring.
+The [binding](../native/src/frangi.cpp) validates the borrowed arrays and
+releases the GIL during computation.
+
+The standalone [header](../native/include/eonmed/frangi.hpp) is part of
+`EONMed::eonmed_core`. The [consumer](../native/examples/consumer.cpp) shows
+an installed build. A minimal independent call looks like this.
+
+```cpp
+#include <eonmed/frangi.hpp>
+
+int main() {
+    std::array<double, 9*9*3> tube{};
+    for (int z = 0; z < 3; ++z) tube[(4*9+4)*3+z] = 1.;
+    auto scores = eonmed::frangi_block(
+        tube, {9,9,3}, {4,4,1}, {1,1,1}, {1.,1.,1.}, true, .1);
+    return scores[0] > .7f ? 0 : 1;
+}
+```
+
+Arguments in order are normalized data, input shape, output start, output
+shape, three sigma values in voxels, bright polarity, normalized gamma and
+an optional uint8 ROI on the output grid. The function returns a vector of
+float scores in XYZ order with z contiguous. All input buffers must remain
+stable throughout the call. The C++ block interface has no Python, ITK,
+VTK or BLAS dependency.
+
+- Supply finite float64 data with magnitude at most one. The Python caller
+  subtracts the value closest to zero in the global intensity range and
+  divides by the largest remaining magnitude. Divide the source gamma by
+  the same magnitude. A constant input yields zero maps.
+- For each axis divide the requested physical sigma by its spacing.
+  The supported range is 0.5–16 voxels. Include a halo of four sigma
+  rounded up on both sides. An extent within 1e−7 relative error of an
+  integer uses that integer to tolerate rounded headers. Only the original
+  image boundary should need reflected samples.
+- Output blocks hold at most 524,288 voxels with at most 128 per axis.
+  The padded dimensions are bounded by 258. Select the ROI **after**
+  filtering so the source contributes across the ROI boundary.
+- The solver uses cyclic Jacobi rotations on a scaled symmetric matrix.
+  In ascending order of absolute eigenvalue, a sheet with a negligible
+  second curvature or an ambiguous sign where λ₁ + λ₂ is near zero
+  receives zero response. The tolerance is 64 times float64 epsilon
+  times the largest absolute eigenvalue. Both paths compare float32
+  scores in ascending scale order.
+
+### Seeded candidate masks
+
+After fusing all scales, call [candidate_mask](../native/include/eonmed/hysteresis.hpp)
+once on the **whole** float32 response. Thresholds include both endpoints.
+Optional seeds are XYZ indices. The Python workflow resolves LPS coordinates
+using the same half-voxel tie rule as label overlays. With no seeds the
+algorithm grows from every strong voxel. With seeds every requested
+component must include a strong voxel. Only face-sharing neighbors connect.
+
+```cpp
+#include <eonmed/hysteresis.hpp>
+
+int main() {
+    using namespace eonmed;
+    const std::array<float,5> response{.2f,.4f,.8f,0.f,.9f};
+    const Shape seeds[] = {{0,0,0}};
+    std::array<std::uint8_t,5> mask{};
+    candidate_mask(response, {1,1,5}, .2f, .8f, mask, seeds);
+    return mask==std::array<std::uint8_t,5>{1,1,1,0,0} ? 0 : 1;
+}
+```
+
+Provide a separate writable byte per voxel. While growing a component the
+kernel encodes parent directions in that buffer, so the traversal needs
+neither a recursive call stack nor a second full-size queue. On success
+the only values are 0 and 1. Discard the buffer on failure. Responses
+must be finite in [0,1], with at most 128 million voxels and 1024 seeds.
+Python retains one immutable copy of the final mask.
+
+### Reproducible timing
+
+Run `python -m scripts.benchmark_enhancement` from a checkout with the
+native extension installed. The benchmark warms each path, compares scores
+within 1e−6 absolute tolerance and requires identical scale and candidate
+maps. It then alternates order for five timed calls per path. Timing covers
+three scales, fingerprinting and the seeded mask. File IO, phantom creation,
+plotting and GUI rendering are outside the timer.
+
+| Synthetic crossing, Windows x64, Python 3.13.15, NumPy 2.5.5, SciPy 1.18.1, MSVC Release | Median |
+| --- | ---: |
+| Python reference | 3631.09 ms |
+| C++ enabled | 1081.65 ms |
+
+For this 161 × 161 × 31 example the measured speedup was 3.36×. Maximum
+absolute response error was zero, with identical winning scales and 12,539
+candidate voxels. Results depend on the input, hardware and system load.
+The benchmark does not impose a timing threshold on CI.
+
+Run `python -m scripts.benchmark_projections` for per-view and mask-update
+costs on the same synthetic volume. Projections include an aligned label
+overlay, 241 × 241 pixels and 41 depths over 16 mm. The threshold update
+uses the same precomputed response for both backends. The benchmark
+compares intensity to within 1e−11 absolute and 1e−12 relative tolerance
+and requires equal coverage, peak depths, labels and candidate masks.
+
+| Windows x64, API 5, five alternating calls per path | Python median | C++ median | Speedup | Traced peak MiB, Python / C++ |
+| --- | ---: | ---: | ---: | ---: |
+| Maximum intensity | 1027.29 ms | 193.73 ms | 5.30× | 26.03 / 2.60 |
+| Minimum intensity | 879.60 ms | 177.88 ms | 4.95× | 26.03 / 2.60 |
+| Mean intensity | 956.51 ms | 194.41 ms | 4.92× | 25.59 / 2.15 |
+| Seeded mask update | 26.21 ms | 3.52 ms | 7.46× | 3.83 / 1.53 |
+
+Peaks come from a separate warmed call under Python `tracemalloc`. They
+include returned arrays and tracked temporary allocations. Native stack
+space and untracked allocations are excluded. These backend comparisons
+measure the current revision. They do not estimate the gain over an older
+native build.
 
 ## Measurement
 

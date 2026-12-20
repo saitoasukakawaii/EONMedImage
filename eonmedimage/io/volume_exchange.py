@@ -13,8 +13,7 @@ import tempfile
 
 import numpy as np
 
-from ..core.image import ImageVolume, Spatial
-from ..label_editor import fingerprint
+from ..core.image import ImageVolume, Spatial, fingerprint
 from .volume import read_volume, write_volume
 
 SCHEMA = "eonmedimage.volume-exchange.v1"

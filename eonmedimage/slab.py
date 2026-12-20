@@ -1,10 +1,11 @@
-"""Bounded physical-depth sampling shared by planar and curved reformats."""
+"""Bounded single-plane and thick-slab sampling for planar and curved reformats."""
 import math
 
 import numpy as np
 from scipy.ndimage import map_coordinates
 
 from .backend import native
+from .core.image import nearest_label_indices
 
 MAX_DEPTH_SAMPLES = 513
 MAX_SAMPLES = 64_000_000
@@ -44,13 +45,10 @@ def depth_grid(projection, slab_thickness_mm, slab_step_mm, pixels):
     return (np.arange(-n, n+1) / n) * half
 
 
-def nearest_label_indices(coords, hi, tol):
-    # Snap inverse-affine roundoff at exact half voxels without moving intensities.
-    fraction, base = np.modf(coords)
-    fraction[np.abs(fraction - .5) <= min(tol, 1e-8)] = .5
-    nearest = base.astype(np.intp)
-    nearest += fraction >= .5
-    return np.minimum(nearest, hi, out=nearest)
+def overlay_array(shape, overlay):
+    """Keep integer IDs exact and present floating binary masks as booleans."""
+    dtype = overlay.data.dtype
+    return np.zeros(shape, dtype=bool if dtype.kind == "f" else dtype)
 
 
 def label_mask(data, view, label_id):
@@ -117,6 +115,69 @@ class _Sampler:
         indices = nearest_label_indices(np.clip(ijk, 0, self.hi), self.hi, self.tol)
         return overlay.data[tuple(indices.T)]
 
+    def magnitude(self, points):
+        """Trilinear interpolation of absolute intensities at possible signed ties.
+
+        Gather the eight neighbors only for the affected points. Cast before
+        taking abs so even the most negative signed integer is representable.
+        """
+        ijk = np.clip((points - self.origin) @ self.inverse.T, 0, self.hi)
+        lo = ijk.astype(np.intp)
+        hi = np.minimum(lo + 1, self.hi)
+        f = ijk - lo
+
+        def at(x, y):
+            a = np.abs(self.data[x, y, lo[:, 2]].astype(float))
+            b = np.abs(self.data[x, y, hi[:, 2]].astype(float))
+            return a*(1-f[:, 2]) + b*f[:, 2]
+
+        def along_y(x):
+            return at(x, lo[:, 1])*(1-f[:, 1]) + at(x, hi[:, 1])*f[:, 1]
+
+        return along_y(lo[:, 0])*(1-f[:, 0]) + along_y(hi[:, 0])*f[:, 0]
+
+    def project(self, points, normals, depths, projection, out, cancellation_scale):
+        if self.use_native:
+            values, count, center, peak = native.project_slab(
+                self.data, points, normals, depths, self.origin, self.scan_inverse,
+                self.tol, projection, cancellation_scale)
+            out["intensity"][:] = values
+            out["valid_count"][:] = count
+            out["valid"][:] = count > 0
+            out["center_valid"][:] = center
+            if peak is not None:
+                out["peak_offset_mm"][:] = peak
+            return
+
+        values, inside = self.sample(points, normals, depths)
+
+        def local_magnitude(rows, cols):
+            return self.magnitude(points[rows] + depths[cols, None]*normals[rows])
+
+        _reduce(values, inside, depths, projection, out, cancellation_scale, local_magnitude)
+
+
+def single_planes(result, image, overlay, views, offsets, *, transpose=False):
+    """Scan MPR columns or CPR stations, converting the source at most once."""
+    sampler = _Sampler(image)
+    batch = max(1, _TILE_SAMPLES // len(offsets))
+    for i, (origins, directions) in enumerate(views):
+        for start in range(0, len(origins), batch):
+            rows = slice(start, start + batch)
+            a, d = origins[rows], directions[rows]
+            values, inside = sampler.sample(a, d, offsets)
+            target = (i, slice(None), rows) if transpose else (i, rows, slice(None))
+            result["intensity"][target] = values.T if transpose else values
+            result["valid"][target] = inside.T if transpose else inside
+            if overlay is not None:
+                r, c = np.nonzero(inside)
+                xyz = a[r] + offsets[c, None]*d[r]
+                labels = result["overlay"][target]
+                if transpose:
+                    labels = labels.T
+                labels[r, c] = sampler.labels(overlay, xyz)
+    return result
+
 
 def profile(image, point, normal, depths):
     """One intensity per depth, with NaN for every unsupported point."""
@@ -124,7 +185,7 @@ def profile(image, point, normal, depths):
     return values[0]
 
 
-def _reduce(values, inside, depths, projection, out, cancellation_scale):
+def _reduce(values, inside, depths, projection, out, cancellation_scale, local_magnitude):
     """Reduce complete rays, already ordered center first, then negative before positive."""
     count = inside.sum(axis=1, dtype=np.uint16)
     valid = count > 0
@@ -140,12 +201,23 @@ def _reduce(values, inside, depths, projection, out, cancellation_scale):
         return
     maximum = projection == "mip"
     values[~inside] = -np.inf if maximum else np.inf
-    best = (np.max if maximum else np.min)(values, axis=1)
-    # Keep the closest sample on flat plateaus despite interpolation roundoff.
-    eps = 32 * np.finfo(float).eps * np.maximum(np.abs(best), cancellation_scale)
-    with np.errstate(over="ignore"):
-        threshold = best - eps if maximum else best + eps
-    tied = values >= threshold[:, None] if maximum else values <= threshold[:, None]
+    winner = (np.argmax if maximum else np.argmin)(values, axis=1)
+    best = values[np.arange(len(values)), winner]
+    # A distant outlier can bound cancellation but cannot establish a tie.
+    # Check the local stencils only where the ordinary tie test would differ.
+    def threshold(peak, bound):
+        eps = 32 * np.finfo(float).eps * np.maximum(np.abs(peak), bound)
+        with np.errstate(over="ignore", invalid="ignore"):
+            return peak - eps if maximum else peak + eps
+
+    compare = np.greater_equal if maximum else np.less_equal
+    tied = compare(values, threshold(best, 0)[:, None])
+    if cancellation_scale > 0:
+        possible = compare(values, threshold(best, cancellation_scale)[:, None])
+        r, c = np.nonzero(possible & ~tied & inside)
+        if len(r):
+            local = np.maximum(local_magnitude(r, c), local_magnitude(r, winner[r]))
+            tied[r, c] = compare(values[r, c], threshold(best[r], local))
     tied &= inside
     index = np.argmax(tied, axis=1)[valid]
     out["intensity"][valid] = values[valid, index]
@@ -174,7 +246,7 @@ def project(result, image, overlay, projection, depths, views, *, column_offsets
     if column_offsets is None:
         column_offsets = result["offset_mm"]
     ordered = depths[np.argsort(np.abs(depths), kind="stable")]
-    batch = _TILE_SAMPLES // len(depths)
+    batch = max(1, _TILE_SAMPLES // len(depths))
     size = shape[1] * shape[2]
     fields = ("valid", "intensity", "valid_count", "center_valid", "peak_offset_mm", "overlay")
     for i, (origins, directions, normals) in enumerate(views):
@@ -185,8 +257,7 @@ def project(result, image, overlay, projection, depths, views, *, column_offsets
             row, col = np.divmod(np.arange(start, end), shape[2])
             points = origins[row] + column_offsets[col, None]*directions[row]
             normal = normals[row]
-            values, inside = sampler.sample(points, normal, ordered)
-            _reduce(values, inside, ordered, projection, out, cancellation_scale)
+            sampler.project(points, normal, ordered, projection, out, cancellation_scale)
             if overlay is not None:
                 if projection == "mean":
                     keep = out["center_valid"]

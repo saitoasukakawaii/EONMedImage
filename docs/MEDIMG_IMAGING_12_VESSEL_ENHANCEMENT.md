@@ -122,7 +122,13 @@ reflect at the image boundary. Overlapping input blocks supply full filter
 support at internal boundaries. Hessian eigenvalues are ordered by absolute
 magnitude. Bright tubes require both larger-magnitude eigenvalues to be
 negative, dark tubes positive. The Frangi shape factors use α = β = 0.5.
-Both backend configurations use the same NumPy/SciPy implementation.
+The default backend uses NumPy/SciPy. With the [API 5 native extension](MEDIMG_CPP.md#vessel-enhancement)
+the separable derivatives, tubular response and six-connected candidate
+extraction run in C++20. Both paths share block scheduling, scale selection,
+ROI handling and conversion of LPS seeds to voxel indices. Traversal spans
+the full response grid, including connections across filtering block faces.
+Opposite, equal-magnitude curvatures that make the transverse sign ambiguous
+give zero response on both paths.
 The earlier isotropic `preprocessing.vesselness` API is unchanged.
 
 Inputs must have at least three voxels per axis. The limits are 128 million

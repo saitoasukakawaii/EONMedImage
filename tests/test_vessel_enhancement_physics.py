@@ -58,3 +58,22 @@ def test_sheet_and_saddle_are_suppressed(transverse):
     for polarity in ("bright", "dark"):
         result = enhance(image, sigmas_mm=[1.], polarity=polarity, gamma=10.)
         assert result.response.data[6, 6, 2] < 1e-8
+
+
+@pytest.mark.parametrize("perturbation", [0., 1e-14, -1e-14, 1e-4, -1e-4])
+def test_opposite_curvature_ties_have_no_arbitrary_polarity(perturbation):
+    # Absolute eigenvalues tie for the choice of the smaller transverse
+    # curvature. Invert the intensity and rotate the same quadratic.
+    xyz = np.moveaxis(np.indices((11, 11, 11)), 0, -1) - 5
+    for basis in (np.eye(3), np.array([[.6, -.8, 0], [.8, .6, 0], [0, 0, 1]])):
+        x, y, z = np.moveaxis(xyz @ basis, -1, 0)
+        data = (-2*x*x - y*y + (1 + perturbation)*z*z)/2
+        scores = []
+        for name, values in (("bright", data), ("dark", -data)):
+            maps = enhance(ImageVolume(values), sigmas_mm=[1.], polarity=name, gamma=1.)
+            scores.append(maps.response.data[5, 5, 5])
+        assert scores[0] == scores[1]
+        if perturbation < -1e-10:
+            assert scores[0] > .1
+        else:
+            assert scores[0] == 0.

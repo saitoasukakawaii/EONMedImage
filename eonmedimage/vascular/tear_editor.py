@@ -4,7 +4,7 @@ from scipy.ndimage import map_coordinates
 from ..io.volume import read_volume
 from skimage.draw import polygon
 
-from ..label_editor import fingerprint
+from ..core.image import fingerprint
 from .contours import Frame
 from .tear_morphometry import load_spec, measure_tears, planar_contour, MAX_VERTICES
 

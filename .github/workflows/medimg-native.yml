@@ -1,9 +1,9 @@
 name: MEDIMG native parity
 on:
   push:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_*slab*.py', 'tests/test_vessel_enhancement*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', 'examples/slab_demo.py', 'examples/vessel_enhancement_demo.py', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_*slab*.py', 'tests/test_reformat_sampling.py', 'tests/test_vessel_enhancement*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', 'examples/slab_demo.py', 'examples/vessel_enhancement_demo.py', '.github/workflows/medimg-native.yml']
   pull_request:
-    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_*slab*.py', 'tests/test_vessel_enhancement*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', 'examples/slab_demo.py', 'examples/vessel_enhancement_demo.py', '.github/workflows/medimg-native.yml']
+    paths: ['native/**', 'eonmedimage/**', 'tests/test_native_*.py', 'tests/test_*slab*.py', 'tests/test_reformat_sampling.py', 'tests/test_vessel_enhancement*.py', 'tests/test_branch_*.py', 'tests/test_capped*.py', 'examples/branch_*.json', 'examples/slab_demo.py', 'examples/vessel_enhancement_demo.py', '.github/workflows/medimg-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
       - run: python -m native.bridges.mpr_parity installed-sdk
       - if: runner.os == 'Linux'
         run: python -m pip install "SimpleITK>=2.3,<3" "vtk>=9.2,<10"
-      - run: python -c "from eonmedimage.backend import name; assert name=='cpp'"
+      - run: python -c "from eonmedimage.backend import name, native; assert name=='cpp' and native.api_version==5 and all(callable(getattr(native, k)) for k in ('frangi_block','candidate_mask','project_slab'))"
         env:
           EONMEDIMAGE_BACKEND: cpp
       - run: python -m pytest -q -rs
@@ -49,9 +49,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python -m pip install ".[gui]"
-          python examples/vessel_enhancement_demo.py output/vessel-demo
           for backend in python cpp; do
             export EONMEDIMAGE_BACKEND=$backend
+            python examples/vessel_enhancement_demo.py "output/vessel-$backend"
             python examples/slab_demo.py "output/slab-$backend"
             EONMEDIMAGE_GUI=1 python -m pytest -q tests/test_mpr_slab_panel.py tests/test_vessel_enhancement_panel.py tests/test_medimg_43_44.py
           done

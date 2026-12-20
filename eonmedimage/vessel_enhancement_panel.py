@@ -4,8 +4,9 @@ from zipfile import BadZipFile
 
 import numpy as np
 
+from .core.image import fingerprint
 from .io.volume import read_volume
-from .label_editor import MAX_VOXELS, fingerprint
+from .label_editor import MAX_VOXELS
 from .vessel_enhancement import candidate_mask, enhance
 from .vessel_enhancement_io import save_result
 

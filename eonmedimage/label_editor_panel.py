@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import numpy as np
 
+from .core.image import fingerprint
 from .io.volume import read_volume
 from .label_editor import LabelSession, MAX_VOXELS, save_proposal, verify_proposal
 from .mpr import reformat,preview_rgb,pixel_info
@@ -132,7 +133,6 @@ def render(st):
                 raise ValueError("new output required")
             # Verify against the current on-disk original, not merely a cache.
             original=read_volume(source,"label")
-            from .label_editor import fingerprint
             if fingerprint(original)!=report["source_sha256"]:
                 raise ValueError("source changed after session was loaded")
             save_proposal(session,output)

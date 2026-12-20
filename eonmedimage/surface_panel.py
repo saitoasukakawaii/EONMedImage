@@ -2,7 +2,7 @@
 import json
 import numpy as np
 
-from .label_editor import fingerprint
+from .core.image import fingerprint
 from .surface_preview import reconstruct, clip_display, plane_frames, MAX_LABELS
 
 COLORS = ("#27b7aa", "#f18b57", "#7f90ef", "#d79b21", "#cb75bd", "#7fc552", "#36a4e3", "#e66472")

@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from .core.image import fingerprint
 from .io.volume import read_volume, write_volume
 from .io.volume_exchange import compare_volumes
-from .label_editor import fingerprint
 from .vessel_enhancement import _selection, candidate_mask, enhance
 
 

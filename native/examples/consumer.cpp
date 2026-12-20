@@ -3,10 +3,27 @@
 #include <eonmed/geometry.hpp>
 #include <eonmed/skeleton.hpp>
 #include <eonmed/sections.hpp>
+#include <eonmed/frangi.hpp>
+#include <eonmed/hysteresis.hpp>
+#include <eonmed/slab.hpp>
 #include <array>
 
 int main() {
     if (eonmed_abi_version()!=1) return 1;
+    // A normalized bright line, sampled at one scale, without Python.
+    std::array<double,9*9*3> tube{};
+    for(int z=0; z<3; ++z) tube[(4*9+4)*3+z] = 1;
+    auto response = eonmed::frangi_block(tube,{9,9,3},{4,4,1},{1,1,1},{1,1,1},true,.1);
+    if (response.size()!=1 || !(response[0]>.7f && response[0]<.9f)) return 12;
+    std::array<std::uint8_t,1> candidate{};
+    eonmed::candidate_mask(response, {1,1,1}, .1f, .7f, candidate);
+    if (!candidate[0]) return 13;
+    const eonmed::Matrix identity{{{1,0,0},{0,1,0},{0,0,1}}};
+    eonmed::RaySampler<double> sampler(tube, {9,9,3}, {0,0,0}, identity, 1e-12);
+    const std::array<double,5> depths{0,-1,1,-2,2};
+    eonmed::SlabProjection mip(depths, eonmed::Projection::mip, 0.);
+    auto peak = mip(sampler, {3,4,1}, {1,0,0});
+    if (peak.intensity!=1 || peak.peak_offset_mm!=1 || peak.valid_count!=5) return 14;
     std::array<double,6> values{0,1,2,3,4,5};
     eonmed::Volume<double> volume(values,{3,2,1});
     if (volume.linear({1.5,.5,0})!=3.5) return 2;

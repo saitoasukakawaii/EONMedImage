@@ -6,9 +6,8 @@ import math
 import numpy as np
 from scipy import ndimage as ndi
 
-from .core.image import ImageVolume
-from .label_editor import fingerprint
-from .slab import nearest_label_indices
+from .backend import native
+from .core.image import ImageVolume, fingerprint, nearest_label_indices
 
 
 @dataclass(frozen=True)
@@ -56,6 +55,12 @@ def _scales(sigmas_mm, spacing):
     return scales
 
 
+def _radius(sigma):
+    extent = 4*sigma
+    # Keep the same support after float32 header rounding at an integer radius.
+    return round(extent) if math.isclose(extent, round(extent), rel_tol=1e-7) else math.ceil(extent)
+
+
 def _kernels(sigma):
     """Zero, first and second Gaussian derivatives for correlation along one axis.
 
@@ -63,9 +68,7 @@ def _kernels(sigma):
     sigma, and a quadratic has normalized second derivative 2*sigma**2.
     Here sigma = physical scale / spacing for this axis.
     """
-    extent = 4*sigma
-    # Keep the same support after float32 header rounding at an integer radius.
-    radius = round(extent) if math.isclose(extent, round(extent), rel_tol=1e-7) else math.ceil(extent)
+    radius = _radius(sigma)
     x = np.arange(-radius, radius+1, dtype=float)
     smooth = np.exp(-.5*(x/sigma)**2)
     smooth /= smooth.sum()
@@ -113,6 +116,11 @@ def _frangi(h, bright, gamma):
     eig = np.linalg.eigvalsh(h[eligible])
     eig = np.take_along_axis(eig, np.argsort(np.abs(eig), axis=1), axis=1)
     keep = np.all(eig[:, 1:] < 0 if bright else eig[:, 1:] > 0, axis=1)
+    # Reject a rank-one sheet and an ambiguous transverse sign. Sorting
+    # opposite eigenvalues by magnitude alone is not invariant to inversion.
+    tol = 64*np.finfo(float).eps*np.abs(eig[:, 2])
+    keep &= np.abs(eig[:, 1]) > tol
+    keep &= np.abs(eig[:, 0] + eig[:, 1]) > tol
     a, b, c = np.abs(eig[keep]).T
     # The ratios are bounded by one. Factor the second ratio to avoid b*c.
     plate = -np.expm1(-2*(b/c)**2)
@@ -121,6 +129,20 @@ def _frangi(h, bright, gamma):
         contrast = -np.expm1(-.5*(np.hypot(np.hypot(a, b), c)/gamma)**2)
     score[np.flatnonzero(eligible)[keep]] = plate * blob * contrast
     return score
+
+
+def _score_block(data, inner, sigmas, kernels, bright, gamma, selection):
+    shape = tuple(s.stop - s.start for s in inner)
+    if native is not None:
+        roi = None if selection is None else np.ascontiguousarray(selection, dtype=np.uint8)
+        return native.frangi_block(data, tuple(s.start for s in inner), shape,
+                                   sigmas, bright, gamma, roi)
+    scores = _frangi(_hessian(data, kernels, inner, selection), bright, gamma)
+    if selection is None:
+        return scores.reshape(shape)
+    dense = np.zeros(shape, np.float32)
+    dense[selection] = scores
+    return dense
 
 
 def _blocks(shape, block_shape, roi):
@@ -166,10 +188,10 @@ def enhance(image, *, sigmas_mm, polarity, gamma, roi=None, block_shape=(64, 64,
     work = sum(math.prod(s.stop - s.start for s in b) for b in blocks)
     if work*len(scales) > 256_000_000:
         raise ValueError("reduce the ROI or number of scales")
-    filters = [[_kernels(sigma/s) for s in image.spatial.spacing] for sigma in scales]
+    filters = [tuple(sigma/image.spatial.spacing) for sigma in scales]
     padded_work = 0
-    for kernels in filters:
-        widths = [len(k[0])-1 for k in kernels]
+    for sigmas in filters:
+        widths = [2*_radius(s) for s in sigmas]
         padded_work += sum(math.prod(min(n, s.stop-s.start+w)
                                      for s, n, w in zip(b, image.shape, widths)) for b in blocks)
     if padded_work > 1_500_000_000:
@@ -186,27 +208,23 @@ def enhance(image, *, sigmas_mm, polarity, gamma, roi=None, block_shape=(64, 64,
     roi_hash = fingerprint(roi) if roi is not None else None
     response = np.zeros(image.shape, np.float32)
     scale = np.zeros(image.shape, np.float32)
-    for sigma, kernels in zip(scales, filters):
+    for sigma, sigmas in zip(scales, filters):
         if amplitude == 0:
             break
-        halo = [len(k[0])//2 for k in kernels]
+        halo = [_radius(s) for s in sigmas]
+        kernels = [_kernels(s) for s in sigmas] if native is None else None
+        normalized_gamma = min(max(gamma/amplitude, math.ulp(0.)), float(np.finfo(float).max))
         for block in blocks:
             outer = tuple(slice(max(0, b.start-r), min(n, b.stop+r))
                           for b, r, n in zip(block, halo, image.shape))
             inner = tuple(slice(b.start-o.start, b.stop-o.start) for b, o in zip(block, outer))
-            data = np.array(image.data[outer], dtype=float, copy=True)
+            data = np.array(image.data[outer], dtype=float, order="C", copy=True)
             data -= center
             data /= amplitude
             selection = None if roi is None else roi.data[block].astype(bool, copy=False)
-            h = _hessian(data, kernels, inner, selection)
-            scores = _frangi(h, polarity == "bright", gamma/amplitude)
+            scores = _score_block(data, inner, sigmas, kernels, polarity == "bright",
+                                  normalized_gamma, selection)
             best = response[block]
-            if selection is None:
-                scores = scores.reshape(best.shape)
-            else:
-                dense = np.zeros_like(best)
-                dense[selection] = scores
-                scores = dense
             # Strict improvement in ascending scale order breaks ties toward small sigma.
             update = scores > best
             best[update] = scores[update]
@@ -233,28 +251,52 @@ def _selection(low, high, seeds_lps_mm):
     return low, high, seeds_lps_mm
 
 
+def _seed_indices(image, seeds):
+    if seeds is None:
+        return None
+    points = image.spatial.index(seeds)
+    hi = np.asarray(image.shape)-1
+    tol = 64*np.finfo(float).eps*max(image.shape)
+    if (not np.isfinite(points).all() or np.any(points < -.5-tol)
+            or np.any(points >= hi+.5-tol)):
+        raise ValueError("seed outside source grid")
+    # Match the linked MPR label sampler at exact half-voxel positions.
+    return nearest_label_indices(np.clip(points, 0, hi), hi, tol)
+
+
+def _candidate_mask(data, low, high, indices):
+    if native is not None and data.dtype == np.float32:
+        # Imported ZYX storage is C contiguous after an axis reversal.
+        # Reverse the seed indices and restore the original XYZ mask view.
+        reverse = data.flags.f_contiguous and not data.flags.c_contiguous
+        if reverse:
+            data = data.T
+            if indices is not None:
+                indices = indices[:, ::-1]
+        data = np.require(data, requirements=["C", "A"])
+        seeds = None if indices is None else indices.tolist()
+        candidate = native.candidate_mask(data, low, high, seeds)
+        return candidate.T if reverse else candidate
+
+    neighbors = ndi.generate_binary_structure(3, 1)
+    support = data >= np.float32(low)
+    if indices is not None:
+        at = tuple(indices.T)
+        if not support[at].all():
+            raise ValueError("seed outside low-threshold support")
+        markers = np.zeros(data.shape, bool)
+        markers[at] = True
+        support = ndi.binary_propagation(markers, structure=neighbors, mask=support)
+    strong = support & (data >= np.float32(high))
+    candidate = ndi.binary_propagation(strong, structure=neighbors, mask=support)
+    if indices is not None and not candidate[at].all():
+        raise ValueError("each seed must connect to a high-threshold voxel")
+    return candidate
+
+
 def candidate_mask(result, *, low, high, seeds_lps_mm=None):
     """Keep low-threshold components containing a strong voxel and optionally a seed."""
     low, high, seeds = _selection(low, high, seeds_lps_mm)
     image = result.response
-    neighbors = ndi.generate_binary_structure(3, 1)
-    support = image.data >= np.float32(low)
-    if seeds is not None:
-        markers = np.zeros(image.shape, bool)
-        points = image.spatial.index(seeds)
-        hi = np.asarray(image.shape)-1
-        tol = 64*np.finfo(float).eps*max(image.shape)
-        if (not np.isfinite(points).all() or np.any(points < -.5-tol)
-                or np.any(points >= hi+.5-tol)):
-            raise ValueError("seed outside source grid")
-        # Match the linked MPR label sampler at exact half-voxel positions.
-        indices = nearest_label_indices(np.clip(points, 0, hi), hi, tol)
-        markers[tuple(indices.T)] = True
-        if not support[markers].all():
-            raise ValueError("seed outside low-threshold support")
-        support = ndi.binary_propagation(markers, structure=neighbors, mask=support)
-    strong = support & (image.data >= np.float32(high))
-    candidate = ndi.binary_propagation(strong, structure=neighbors, mask=support)
-    if seeds is not None and not candidate[markers].all():
-        raise ValueError("each seed must connect to a high-threshold voxel")
-    return image.with_data(candidate, "mask")
+    indices = _seed_indices(image, seeds)
+    return image.with_data(_candidate_mask(image.data, low, high, indices), "mask")

@@ -15,35 +15,6 @@ static void check_rows(const Array& a, int cols) {
         throw std::invalid_argument("expected aligned coordinate rows");
 }
 
-template<class T> static void sample(const py::array& data,const Array& coords,double* out) {
-    auto raw=static_cast<const T*>(data.data());
-    if(reinterpret_cast<std::uintptr_t>(raw)%alignof(T)) throw std::invalid_argument("unaligned data");
-    Volume<T> volume({raw,std::size_t(data.size())},
-        {std::size_t(data.shape(0)),std::size_t(data.shape(1)),std::size_t(data.shape(2))});
-    auto p=coords.unchecked<2>();
-    py::gil_scoped_release release;
-    for(Index i=0;i<p.shape(0);++i) out[i]=volume.linear({p(i,0),p(i,1),p(i,2)});
-}
-
-static py::array_t<double> linear(py::array data,Array coords) {
-    check_rows(coords,3);
-    if(data.ndim()!=3 || !(data.flags()&py::array::c_style))
-        throw std::invalid_argument("expected contiguous xyz volume");
-    py::array_t<double> result(coords.shape(0));
-    auto out=result.mutable_data();
-    auto dtype=data.dtype();
-    if(dtype.is(py::dtype::of<double>())) sample<double>(data,coords,out);
-    else if(dtype.is(py::dtype::of<float>())) sample<float>(data,coords,out);
-    else if(dtype.is(py::dtype::of<std::int16_t>())) sample<std::int16_t>(data,coords,out);
-    else if(dtype.is(py::dtype::of<std::uint16_t>())) sample<std::uint16_t>(data,coords,out);
-    else if(dtype.is(py::dtype::of<std::uint8_t>())) sample<std::uint8_t>(data,coords,out);
-    else {
-        Array values(data);
-        sample<double>(values,coords,out);
-    }
-    return result;
-}
-
 static py::array_t<bool> stroke(Shape shape,Vec start,Matrix matrix,Vec segment,double radius) {
     if(volume_size(shape)>16000000 || !finite(start)||!finite(segment)||!std::isfinite(radius)||radius<=0)
         throw std::invalid_argument("invalid stroke");
@@ -191,74 +162,21 @@ static py::array_t<double> laplacian(Array ring,double strength) {
     return result;
 }
 
-// A scan line is origin + offset * direction in LPS millimetres.
-// Keep the same closed voxel-center domain and inverse-affine tolerance as Python.
-template<class T> static void scan_impl(const py::array& data, const Array& origins,
-        const Array& directions, const Array& offsets, Vec origin, Matrix inverse,
-        double tol, double* out, bool* valid) {
-    auto raw=static_cast<const T*>(data.data());
-    if(reinterpret_cast<std::uintptr_t>(raw)%alignof(T)) throw std::invalid_argument("unaligned data");
-    Shape shape{std::size_t(data.shape(0)),std::size_t(data.shape(1)),std::size_t(data.shape(2))};
-    Volume<T> volume({raw,std::size_t(data.size())},shape);
-    auto a=origins.unchecked<2>();
-    auto d=directions.unchecked<2>();
-    auto t=offsets.unchecked<1>();
-    py::gil_scoped_release release;
-    for(Index i=0;i<a.shape(0);++i) {
-        for(Index j=0;j<t.shape(0);++j) {
-            Vec delta;
-            for(int k=0;k<3;++k) delta[k]=(a(i,k)+t(j)*d(i,k))-origin[k];
-            auto p=multiply(inverse,delta);
-            if(!finite(p)) throw std::invalid_argument("nonfinite reformat coordinates");
-            bool keep=true;
-            for(int k=0;k<3;++k) {
-                double hi=double(shape[k]-1);
-                if(p[k]<-tol || p[k]>hi+tol) keep=false;
-                p[k]=std::clamp(p[k],0.,hi);
-            }
-            *valid++=keep;
-            *out++=keep ? volume.linear(p) : std::numeric_limits<double>::quiet_NaN();
-        }
-    }
-}
-
-static py::tuple scan(py::array data, Array a, Array d, Array offsets, Vec origin,
-                      Matrix inverse, double tol) {
-    check_rows(a,3);
-    check_rows(d,3);
-    if(data.ndim()!=3 || !(data.flags()&py::array::c_style) || a.shape(0)!=d.shape(0)
-       || offsets.ndim()!=1 || offsets.size()<1 || a.shape(0)>4000000/offsets.size()
-       || reinterpret_cast<std::uintptr_t>(offsets.data())%alignof(double)
-       || !std::isfinite(tol) || tol<0)
-        throw std::invalid_argument("invalid scan lines");
-    py::array_t<double> out({a.shape(0),offsets.size()});
-    py::array_t<bool> valid({a.shape(0),offsets.size()});
-    auto dispatch=[&]<class T>(const py::array& src) {
-        scan_impl<T>(src,a,d,offsets,origin,inverse,tol,out.mutable_data(),valid.mutable_data());
-    };
-    auto dtype=data.dtype();
-    if(dtype.is(py::dtype::of<double>())) dispatch.operator()<double>(data);
-    else if(dtype.is(py::dtype::of<float>())) dispatch.operator()<float>(data);
-    else if(dtype.is(py::dtype::of<std::int16_t>())) dispatch.operator()<std::int16_t>(data);
-    else if(dtype.is(py::dtype::of<std::uint16_t>())) dispatch.operator()<std::uint16_t>(data);
-    else if(dtype.is(py::dtype::of<std::uint8_t>())) dispatch.operator()<std::uint8_t>(data);
-    else dispatch.operator()<double>(Array(data));
-    return py::make_tuple(out,valid);
-}
-
+void bind_sampling(py::module_&);
 void bind_surface(py::module_&);
 void bind_vascular(py::module_&);
+void bind_frangi(py::module_&);
 
 PYBIND11_MODULE(_eonmed_native,m) {
-    m.def("scan",&scan);
+    bind_sampling(m);
     m.def("sat",&sat);
     m.def("shift",&shift);
     m.def("stitch",&stitch);
     m.def("laplacian",&laplacian);
-    m.attr("api_version")=3;
+    m.attr("api_version")=5;
+    bind_frangi(m);
     bind_vascular(m);
     bind_surface(m);
-    m.def("linear",&linear);
     m.def("stroke",&stroke);
     m.def("pairs",&pairs);
     m.def("picks",&picks);

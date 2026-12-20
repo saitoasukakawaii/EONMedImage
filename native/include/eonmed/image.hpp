@@ -42,7 +42,11 @@ public:
     Volume(std::span<const T> values, Shape dims):data(values),shape(dims) {
         if (volume_size(shape)!=data.size()) throw std::invalid_argument("voxel count mismatch");
     }
-    double linear(Vec p) const {
+    double linear(Vec p) const { return interpolate<false>(p); }
+    // Weighted magnitude bounds cancellation at this position only.
+    double linear_magnitude(Vec p) const { return interpolate<true>(p); }
+private:
+    template<bool Magnitude> double interpolate(Vec p) const {
         if (!finite(p)) throw std::invalid_argument("nonfinite coordinates");
         Shape base{}, next{};
         Vec f{};
@@ -52,9 +56,14 @@ public:
             next[k]=std::min(base[k]+1,shape[k]-1);
             f[k]=p[k]-double(base[k]);
         }
+        auto read=[&](std::size_t i) {
+            double v=double(data[i]);
+            if constexpr (Magnitude) return std::abs(v);
+            return v;
+        };
         auto z=[&](std::size_t x,std::size_t y) {
             auto i=(x*shape[1]+y)*shape[2];
-            return double(data[i+base[2]])*(1-f[2])+double(data[i+next[2]])*f[2];
+            return read(i+base[2])*(1-f[2])+read(i+next[2])*f[2];
         };
         auto y=[&](std::size_t x) { return z(x,base[1])*(1-f[1])+z(x,next[1])*f[1]; };
         double value=y(base[0])*(1-f[0])+y(next[0])*f[0];

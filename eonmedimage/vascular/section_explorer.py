@@ -1,7 +1,7 @@
 """Session-local navigation and reversible, unreviewed path proposals."""
 import numpy as np
 
-from ..label_editor import fingerprint
+from ..core.image import fingerprint
 from ..surface_preview import reconstruct
 from .paths import VesselPath
 from .section_profile import _profile, _labels, load_spec, REQUIRED, OPTIONAL

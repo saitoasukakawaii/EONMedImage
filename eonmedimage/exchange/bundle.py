@@ -7,7 +7,6 @@ from pathlib import Path
 import shutil
 import numpy as np
 from .. import __version__
-from ..reconstruction import Surface, write_obj, write_vtp
 
 
 def dump_json(path, obj):
@@ -63,6 +62,8 @@ def export_bundle(directory,surface,ports,*,max_volume_mm3=1.,tolerance_mm=1.,pr
 
     Optional wall is a user-assumed EONMesh extrusion, never measured wall thickness.
     """
+    from ..reconstruction import Surface, write_obj, write_vtp
+
     if Path(directory).is_symlink(): raise FileExistsError(directory)
     root=Path(directory).resolve()
     if root.exists(): raise FileExistsError(root)

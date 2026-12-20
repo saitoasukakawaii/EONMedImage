@@ -1,5 +1,4 @@
 """Bounded, non-destructive label editing with replayable undo/redo."""
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -7,24 +6,13 @@ from pathlib import Path
 import numpy as np
 from .backend import native
 
-from .core.image import ImageVolume
+from .core.image import ImageVolume, fingerprint
 from .io.volume import read_volume
 
 MAX_VOXELS = 8_000_000
 MAX_EVENTS = 256
 MAX_EDITS = 1_000_000
 SCHEMA = "eonmedimage.label-edit-session.v1"
-
-
-def fingerprint(volume):
-    """Stable identity of native dtype, xyz voxel bytes and physical geometry."""
-    a = np.ascontiguousarray(volume.data)
-    meta = {"shape":list(a.shape),"dtype":a.dtype.str,"kind":volume.kind,
-            "spatial":volume.spatial.to_dict()}
-    h = hashlib.sha256(json.dumps(meta,sort_keys=True,separators=(",",":"),
-                                   allow_nan=False).encode("utf-8"))
-    h.update(memoryview(a).cast("B"))
-    return h.hexdigest()
 
 
 def _point(v):

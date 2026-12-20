@@ -1,5 +1,8 @@
 """Explicit xyz voxel indexing and LPS millimetres, including reflected axes."""
 from dataclasses import dataclass, field
+import hashlib
+import json
+
 import numpy as np
 
 
@@ -64,13 +67,14 @@ class ImageVolume:
 
     def __post_init__(self):
         a = np.array(self.data, copy=True)
-        if a.ndim != 3 or min(a.shape) < 1 or a.dtype.kind not in 'buif' or not np.isfinite(a).all():
+        if (a.ndim != 3 or min(a.shape) < 1 or a.dtype.kind not in 'buif'
+                or (a.dtype.kind == 'f' and not np.isfinite(a).all())):
             raise ValueError('finite scalar three-dimensional volume required')
         if self.kind not in ('intensity', 'label', 'mask'):
             raise ValueError('unknown image kind')
-        if self.kind == 'mask' and not np.isin(a, [0, 1]).all():
+        if self.kind == 'mask' and a.dtype.kind != 'b' and not np.isin(a, [0, 1]).all():
             raise ValueError('binary mask required')
-        if self.kind == 'label' and (a.dtype.kind not in 'bui' or (a < 0).any()):
+        if self.kind == 'label' and (a.dtype.kind not in 'bui' or (a.dtype.kind == 'i' and a.min() < 0)):
             raise ValueError('nonnegative integer labels required')
         if not isinstance(self.spatial, Spatial):
             raise TypeError('Spatial required')
@@ -83,3 +87,49 @@ class ImageVolume:
 
     def with_data(self, data, kind=None):
         return ImageVolume(data, self.spatial, kind or self.kind)
+
+
+def _hash_xyz(digest, data):
+    """Stream xyz voxels in C order with at most 1 MiB of array scratch."""
+    if data.flags.c_contiguous:
+        digest.update(memoryview(data).cast("B"))
+        return
+    capacity = (1 << 20) // data.itemsize
+    nx, ny, nz = data.shape
+    planes = capacity // (ny*nz)
+    if data.flags.f_contiguous and 0 < planes < nx:
+        # SimpleITK imports often have a large stride along z. Copy short z
+        # strips into consecutive yz planes to reuse nearby source voxels.
+        buffer = np.empty((planes, ny, nz), data.dtype)
+        for x in range(0, nx, planes):
+            src = data[x:x+planes]
+            dst = buffer[:len(src)]
+            for z in range(0, nz, 16):
+                dst[:, :, z:z+16] = src[:, :, z:z+16]
+            digest.update(memoryview(dst).cast("B"))
+    else:
+        # Also handles arbitrary strides and oversized yz planes.
+        with np.nditer(data, order="C", flags=["buffered", "external_loop"],
+                       op_flags=["readonly", "contig"], buffersize=capacity) as chunks:
+            for chunk in chunks:
+                digest.update(memoryview(chunk).cast("B"))
+
+
+def fingerprint(volume):
+    """SHA-256 of geometry, kind, original dtype and xyz voxels in C order."""
+    data = volume.data
+    meta = {"shape": list(data.shape), "dtype": data.dtype.str, "kind": volume.kind,
+            "spatial": volume.spatial.to_dict()}
+    digest = hashlib.sha256(json.dumps(meta, sort_keys=True, separators=(",", ":"),
+                                       allow_nan=False).encode("utf-8"))
+    _hash_xyz(digest, data)
+    return digest.hexdigest()
+
+
+def nearest_label_indices(coords, hi, tol):
+    """Round clipped continuous voxel indices, resolving half-voxel ties upward."""
+    fraction, base = np.modf(coords)
+    fraction[np.abs(fraction - .5) <= min(tol, 1e-8)] = .5
+    nearest = base.astype(np.intp)
+    nearest += fraction >= .5
+    return np.minimum(nearest, hi, out=nearest)

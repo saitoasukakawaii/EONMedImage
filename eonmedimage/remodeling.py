@@ -10,9 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .core.image import ImageVolume, Spatial
+from .core.image import ImageVolume, Spatial, fingerprint
 from .io.volume import read_volume
-from .label_editor import fingerprint
 from .vascular.paths import VesselPath
 from .vascular.longitudinal_profile import longitudinal_profile, TARGETS
 from .vascular.section_profile import REQUIRED, OPTIONAL, MAX_STATIONS, _json, _positive

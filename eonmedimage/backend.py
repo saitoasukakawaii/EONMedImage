@@ -2,6 +2,8 @@
 import os
 from importlib import import_module
 
+NATIVE_API_VERSION = 5
+
 
 def _load(mode):
     if mode == "python":
@@ -16,8 +18,8 @@ def _load(mode):
         if mode == "auto":
             return None
         raise ImportError("C++ backend requested. Install the matching native package.") from exc
-    if getattr(module, "api_version", None) != 3:
-        raise ImportError("Incompatible EONMedImage native API. Rebuild the matching native package.")
+    if getattr(module, "api_version", None) != NATIVE_API_VERSION:
+        raise ImportError(f"Incompatible EONMedImage native API. Rebuild ./native for API {NATIVE_API_VERSION}.")
     return module
 
 
